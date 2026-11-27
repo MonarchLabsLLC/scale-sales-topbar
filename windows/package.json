@@ -1,0 +1,39 @@
+{
+  "name": "scale-sales-tray",
+  "productName": "Scale Sales",
+  "version": "1.0.0",
+  "description": "Your Scale.gg GrooveSell and ScalePay sales in the Windows system tray.",
+  "main": "src/main.js",
+  "license": "MIT",
+  "author": "Scale.gg",
+  "scripts": {
+    "start": "electron .",
+    "snapshot": "electron . --snapshot",
+    "test": "node --test test/*.test.js",
+    "dist:win": "electron-builder --win nsis portable --x64 --arm64",
+    "dist:dir": "electron-builder --win dir --x64"
+  },
+  "build": {
+    "appId": "gg.scale.salestray",
+    "productName": "Scale Sales",
+    "files": ["src/**/*", "assets/**/*", "package.json"],
+    "win": {
+      "icon": "assets/app-icon.png",
+      "target": ["nsis", "portable"]
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": false,
+      "createStartMenuShortcut": true,
+      "artifactName": "Scale-Sales-Setup-${version}-${arch}.${ext}"
+    },
+    "portable": {
+      "artifactName": "Scale-Sales-Portable-${version}-${arch}.${ext}"
+    }
+  },
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  }
+}
