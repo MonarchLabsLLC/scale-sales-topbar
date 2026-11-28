@@ -16,10 +16,19 @@ BUILD_FLAGS=(-c release)
 if swift build --help 2>/dev/null | grep -q -- "--build-system"; then
   BUILD_FLAGS+=(--build-system native)
 fi
-swift build "${BUILD_FLAGS[@]}" --arch arm64 --arch x86_64 2>/dev/null \
-  || swift build "${BUILD_FLAGS[@]}"
+# Try a universal (Apple Silicon + Intel) build first; fall back to this Mac's arch.
+if swift build "${BUILD_FLAGS[@]}" --arch arm64 --arch x86_64 2>/dev/null; then
+  BUILD_FLAGS+=(--arch arm64 --arch x86_64)
+else
+  swift build "${BUILD_FLAGS[@]}"
+fi
 BIN="$(swift build "${BUILD_FLAGS[@]}" --show-bin-path 2>/dev/null || true)/ScaleSalesTopbar"
-[ -x "$BIN" ] || BIN="$(find .build -path '*release/ScaleSalesTopbar' -type f -perm -u+x | head -1)"
+[ -x "$BIN" ] || BIN="$(find .build -ipath '*release/ScaleSalesTopbar' -type f -perm -u+x | head -1)"
+if [ -z "$BIN" ] || [ ! -x "$BIN" ]; then
+  echo "error: could not find the built ScaleSalesTopbar binary" >&2
+  exit 1
+fi
+echo "Using binary: $BIN ($(lipo -archs "$BIN" 2>/dev/null || echo unknown))"
 
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
