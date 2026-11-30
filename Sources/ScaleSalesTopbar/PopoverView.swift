@@ -360,7 +360,7 @@ struct SignedOutView: View {
             if let error = auth.lastError {
                 Text(error).font(.system(size: 11)).foregroundStyle(.red)
             }
-            Text("You stay signed in until you sign out.")
+            Text("You stay signed in for 30 days.")
                 .font(.system(size: 11))
                 .foregroundStyle(Theme.muted)
             Button("Quit") { NSApp.terminate(nil) }

@@ -150,17 +150,23 @@ function todayRevenue(widgets) {
   return sales?.ranges?.today?.summary?.find((s) => s.label === "Revenue")?.value ?? null;
 }
 
-/** True once a navigation is back on the dashboard, past the sign-in routes. */
-function isSignedInLanding(rawUrl, host) {
-  let url;
+/** True when the dashboard has finished the sign-in, well or badly. */
+function isSignInComplete(rawUrl, baseUrl) {
   try {
-    url = new URL(rawUrl);
+    const url = new URL(rawUrl);
+    return url.origin === new URL(baseUrl).origin && url.pathname === "/auth/desktop/complete";
   } catch {
     return false;
   }
-  if (url.host !== host) return false;
-  const authPaths = ["/login", "/auth", "/logout", "/forgot-password", "/reset-password", "/update-tokens"];
-  return !authPaths.some((p) => url.pathname === p || url.pathname.startsWith(p + "/"));
 }
 
-module.exports = { RANGES, SOURCES, money, count, parseAmount, buildCombined, todayRevenue, isSignedInLanding };
+/** The dashboard's own JSON 401 ends the sign-in; nothing else does. */
+function endsSignIn(status, contentType) {
+  return status === 401 && String(contentType || "").includes("json");
+}
+
+function validPass(pass, now = Date.now()) {
+  return Boolean(pass && typeof pass.token === "string" && pass.token && Date.parse(pass.expiresAt) > now);
+}
+
+module.exports = { RANGES, SOURCES, money, count, parseAmount, buildCombined, todayRevenue, isSignInComplete, endsSignIn, validPass };
