@@ -34,12 +34,11 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/ScaleSalesTopbar"
 
-# App icon from the color Scale.gg mark (best effort).
+# App icon: the Scale.gg mark with an S.
 ICONSET="$(mktemp -d)/AppIcon.iconset"
 mkdir -p "$ICONSET"
-TMP_PNG="$(mktemp -d)"
-if qlmanage -t -s 1024 -o "$TMP_PNG" Resources/scale-mark.svg >/dev/null 2>&1; then
-  SRC="$TMP_PNG/scale-mark.svg.png"
+SRC="Resources/app-icon.png"
+if [ -f "$SRC" ]; then
   for size in 16 32 128 256 512; do
     sips -z $size $size "$SRC" --out "$ICONSET/icon_${size}x${size}.png" >/dev/null
     sips -z $((size * 2)) $((size * 2)) "$SRC" --out "$ICONSET/icon_${size}x${size}@2x.png" >/dev/null
