@@ -4,14 +4,14 @@
 "use strict";
 
 const path = require("node:path");
+const crypto = require("node:crypto");
 const fs = require("node:fs");
 const {
-  app, BrowserWindow, Tray, Menu, nativeImage, nativeTheme, ipcMain, session, shell, screen,
+  app, BrowserWindow, Tray, Menu, nativeImage, nativeTheme, ipcMain, net, safeStorage, session, shell, screen,
 } = require("electron");
-const { SOURCES, buildCombined, todayRevenue, isSignedInLanding } = require("./stats");
+const { SOURCES, buildCombined, todayRevenue, isSignInComplete, endsSignIn, validPass } = require("./stats");
 
 const BASE_URL = process.env.SCALE_BASE_URL || "https://app.scaleplus.gg";
-const HOST = new URL(BASE_URL).host;
 const PARTITION = "persist:scale-sales";
 const POPUP_WIDTH = 620;
 const POPUP_HEIGHT = 700;
@@ -104,21 +104,95 @@ function broadcast() {
 
 // ---------- auth ----------
 
-async function hasSessionCookie() {
-  const cookies = await ses().cookies.get({ url: BASE_URL });
-  return cookies.length > 0;
+// The dashboard gives this computer a 30-day pass. Windows encrypts it for the
+// signed-in Windows user; it stays in place when the app is updated.
+let pass = null;
+const passFile = () => path.join(app.getPath("userData"), "pass.bin");
+
+function loadPass() {
+  try {
+    const stored = JSON.parse(safeStorage.decryptString(fs.readFileSync(passFile())));
+    pass = validPass(stored) ? stored : null;
+  } catch {
+    pass = null;
+  }
 }
 
-function attachLandingWatcher(win, onLanding) {
-  const check = (event, url) => {
-    if (isSignedInLanding(url, HOST)) {
-      if (event && event.preventDefault) event.preventDefault();
-      onLanding();
+function savePass(next) {
+  if (!safeStorage.isEncryptionAvailable()) throw new Error("Secure storage is not available.");
+  fs.mkdirSync(path.dirname(passFile()), { recursive: true });
+  const temporary = `${passFile()}.tmp`;
+  fs.writeFileSync(temporary, safeStorage.encryptString(JSON.stringify(next)), { mode: 0o600 });
+  fs.renameSync(temporary, passFile());
+  pass = next;
+}
+
+function clearPass() {
+  pass = null;
+  fs.rmSync(passFile(), { force: true });
+}
+
+/** The dashboard refused this pass, or its 30 days are over. A newer pass is left alone. */
+function forgetPass(token) {
+  if (pass?.token !== token) return;
+  clearPass();
+  if (state.auth !== "signingIn") state.auth = "signedOut";
+  broadcast();
+}
+
+function api(pathname, options = {}) {
+  return net.fetch(`${BASE_URL}${pathname}`, { ...options, credentials: "omit", cache: "no-store" });
+}
+
+async function endPass(token) {
+  try {
+    await api("/api/desktop/v1/logout", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(8_000),
+    });
+  } catch {
+    // Best effort: the pass is gone from this computer either way.
+  }
+}
+
+async function exchange(code, verifier) {
+  const response = await api("/api/desktop/v1/exchange", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ code, verifier }),
+    signal: AbortSignal.timeout(30_000),
+  });
+  const reply = await response.json().catch(() => null);
+  if (!response.ok || !validPass(reply)) throw new Error("Sign-in did not finish.");
+  return { token: reply.token, expiresAt: reply.expiresAt };
+}
+
+async function finishSignIn(url, verifier) {
+  let next = null;
+  try {
+    const code = new URL(url).searchParams.get("code");
+    if (!code) throw new Error("Sign-in did not finish.");
+    next = await exchange(code, verifier);
+    // Signed out, or a new sign-in started, while the code was redeemed.
+    if (state.auth !== "signingIn" || signInWindow) {
+      await endPass(next.token);
+      return;
     }
-  };
-  win.webContents.on("will-redirect", (event, url) => check(event, url));
-  win.webContents.on("will-navigate", (event, url) => check(event, url));
-  win.webContents.on("did-navigate", (_event, url) => check(null, url));
+    savePass(next);
+  } catch (error) {
+    console.error("Sign-in failed:", error.message);
+    if (next) await endPass(next.token);
+    if (!signInWindow) state.auth = pass ? "signedIn" : "signedOut";
+    broadcast();
+    return;
+  }
+  state.auth = "signedIn";
+  refreshAll(true);
+  updateTrayMenu();
+  showPopup();
+  // The pass replaces the web sign-in, so keep no website cookies.
+  await ses().clearStorageData();
 }
 
 function signIn() {
@@ -129,7 +203,9 @@ function signIn() {
   }
   state.auth = "signingIn";
   broadcast();
-  signInWindow = new BrowserWindow({
+  const verifier = crypto.randomBytes(32).toString("base64url");
+  const challenge = crypto.createHash("sha256").update(verifier).digest("base64url");
+  const win = new BrowserWindow({
     width: 520,
     height: 760,
     title: "Sign in to Scale.gg",
@@ -137,110 +213,82 @@ function signIn() {
     autoHideMenuBar: true,
     webPreferences: { partition: PARTITION, contextIsolation: true, sandbox: true },
   });
-  signInWindow.webContents.setUserAgent(BROWSER_UA);
+  signInWindow = win;
+  win.webContents.setUserAgent(BROWSER_UA);
   // Links that open new windows (help, sign up) go to the real browser.
-  signInWindow.webContents.setWindowOpenHandler(({ url }) => {
+  win.webContents.setWindowOpenHandler(({ url }) => {
     shell.openExternal(url);
     return { action: "deny" };
   });
   let done = false;
-  attachLandingWatcher(signInWindow, () => {
-    if (done) return;
+  const check = (event, url) => {
+    if (done || !isSignInComplete(url, BASE_URL)) return;
     done = true;
-    state.auth = "signedIn";
-    const win = signInWindow;
+    event?.preventDefault?.();
     signInWindow = null;
-    if (win && !win.isDestroyed()) win.close();
-    refreshAll(true);
-    showPopup();
-  });
-  signInWindow.on("closed", async () => {
+    setImmediate(() => { if (!win.isDestroyed()) win.close(); });
+    finishSignIn(url, verifier);
+  };
+  win.webContents.on("will-redirect", check);
+  win.webContents.on("will-navigate", check);
+  win.webContents.on("did-navigate", (_event, url) => check(null, url));
+  win.on("closed", () => {
+    if (done) return;
     signInWindow = null;
-    if (!done) {
-      state.auth = (await hasSessionCookie()) ? "signedIn" : "signedOut";
-      broadcast();
-    }
+    state.auth = pass ? "signedIn" : "signedOut";
+    broadcast();
   });
-  signInWindow.loadURL(`${BASE_URL}/login?returnTo=%2F`);
-}
-
-let renewal = null;
-
-/** Gets a fresh dashboard session from the Keycloak SSO cookie, with no UI. */
-function renewSilently() {
-  if (renewal) return renewal;
-  renewal = new Promise((resolve) => {
-    const win = new BrowserWindow({
-      show: false,
-      webPreferences: { partition: PARTITION, contextIsolation: true, sandbox: true },
-    });
-    win.webContents.setUserAgent(BROWSER_UA);
-    let settled = false;
-    const finish = (ok) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      if (!win.isDestroyed()) win.destroy();
-      resolve(ok);
-    };
-    const timer = setTimeout(() => finish(false), 25_000);
-    attachLandingWatcher(win, () => finish(true));
-    win.webContents.on("did-finish-load", () => {
-      const url = win.webContents.getURL();
-      if (isSignedInLanding(url, HOST)) finish(true);
-      else if (!url.includes(HOST)) finish(false); // identity provider wants a password
-    });
-    win.webContents.on("did-fail-load", (_e, code) => {
-      if (code !== -3) finish(false); // -3 = aborted on purpose
-    });
-    win.loadURL(`${BASE_URL}/login?returnTo=%2F`);
-  }).then((ok) => {
-    renewal = null;
-    if (!ok) {
-      state.auth = "signedOut";
-      broadcast();
-    }
-    return ok;
-  });
-  return renewal;
+  win.loadURL(`${BASE_URL}/auth/desktop?challenge=${challenge}`).catch(() => {});
 }
 
 async function signOut() {
-  try {
-    await ses().fetch(`${BASE_URL}/logout`, { redirect: "manual" });
-  } catch {
-    // Best effort: the local data is cleared below either way.
-  }
-  await ses().clearStorageData();
+  const token = pass?.token;
+  clearPass();
   state.auth = "signedOut";
   state.feeds = { scalegg: { status: "idle" }, groove: { status: "idle" } };
   state.projections = { status: "idle" };
   state.lastUpdated = null;
   broadcast();
   updateTrayMenu();
+  if (token) await endPass(token);
+  await ses().clearStorageData();
 }
 
 // ---------- data ----------
 
 class SignedOut extends Error {}
 
-async function getJSON(pathname, retried = false) {
+let lastRequest = Promise.resolve();
+
+/** One request at a time, so two reports never renew the sign-in at once. */
+function getJSON(pathname) {
+  const result = lastRequest.then(() => fetchJSON(pathname));
+  lastRequest = result.catch(() => {});
+  return result;
+}
+
+async function fetchJSON(pathname) {
+  const token = pass?.token;
+  if (!token) throw new SignedOut();
+  if (!validPass(pass)) {
+    forgetPass(token);
+    throw new SignedOut();
+  }
   let response;
   try {
-    response = await ses().fetch(`${BASE_URL}${pathname}`, {
-      headers: { Accept: "application/json" },
-      cache: "no-store",
+    response = await api(pathname, {
+      headers: { Accept: "application/json", Authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(45_000),
     });
   } catch {
     throw new Error("Could not reach Scale.gg. Check your connection.");
   }
-  const type = response.headers.get("content-type") || "";
-  if (response.status === 401 || response.status === 403 || !type.includes("json")) {
-    if (!retried && (await renewSilently())) return getJSON(pathname, true);
+  if (endsSignIn(response.status, response.headers.get("content-type"))) {
+    forgetPass(token);
     throw new SignedOut();
   }
   const payload = await response.json().catch(() => null);
-  if (!response.ok) throw new Error(payload?.error || "");
+  if (!response.ok || !payload) throw new Error(payload?.error || "");
   return payload;
 }
 
@@ -505,7 +553,8 @@ if (!SNAPSHOT && !app.requestSingleInstanceLock()) {
     updateTooltip();
     createPopup();
 
-    state.auth = (await hasSessionCookie()) ? "signedIn" : "signedOut";
+    loadPass();
+    state.auth = pass ? "signedIn" : "signedOut";
     updateTrayMenu();
     broadcast();
     scheduleRefresh();

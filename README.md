@@ -11,7 +11,7 @@ Scale Sales puts the **Sales Overview** from the Scale.gg dashboard in a small p
 - **Forecast**: scheduled and expected GrooveSell recurring revenue for the next 7, 30 or 90 days.
 - The same source picker: **Groove.cm — GrooveSell**, **ScalePay — Affiliate Marketplace**, or **Combined** (both added together).
 
-Sign in once with your Scale.gg account. You stay signed in, like Dropbox, until you choose **Sign Out**.
+Sign in once with your Scale.gg account. You stay signed in for 30 days, even when you restart your computer or update the app.
 
 | Mac menu bar | Windows system tray |
 | --- | --- |
@@ -36,7 +36,7 @@ Get the latest build from [Releases](../../releases):
 ## Using it
 
 1. Open Scale Sales. The pop-up asks you to sign in.
-2. Click **Sign in to Scale.gg** and sign in on the normal Scale.gg sign-in page (email and password, or Google). Tick **Remember this device for 30 days**.
+2. Click **Sign in to Scale.gg** and sign in on the normal Scale.gg sign-in page (email and password, or Google). If you use two-factor authentication, you enter the code here, once.
 3. Click the icon any time to see your sales. Click outside the pop-up to close it.
 
 **Preferences**
@@ -51,7 +51,7 @@ On Mac, open Preferences from the gear button in the pop-up. On Windows, use the
 
 ## How it works
 
-Scale Sales signs in exactly the way your browser does. It opens the Scale.gg sign-in page in its own window, and the Scale.gg dashboard gives the app a session cookie. The app then reads the same reports the dashboard reads:
+Scale Sales opens the normal Scale.gg sign-in page in its own window. After you sign in, the dashboard gives this computer a pass that lasts 30 days. The app then reads the same reports the dashboard reads:
 
 | Report | Endpoint |
 | --- | --- |
@@ -61,13 +61,14 @@ Scale Sales signs in exactly the way your browser does. It opens the Scale.gg si
 
 Combined totals are added up in the app with the same rules the dashboard uses.
 
-**Staying signed in.** Each dashboard session lasts about a day. When it ends, the app quietly opens the sign-in page in the background. Your Scale.gg single sign-on is still valid, so it signs you back in with no window and no typing. You only see the sign-in page again if your Scale.gg sign-on itself has ended, for example after 30 days, a password change, or **Sign Out**.
+**Staying signed in.** The pass lasts 30 days from the day you sign in. It does not depend on Chrome or any other browser. A lost connection, sleep, a restart or an app update does not sign you out. The pass ends early if you choose **Sign Out**, if your password or sign-in email changes, or if Scale.gg ends your sessions because your access changes.
 
 **Privacy and security**
 
 - Your password is typed into the real Scale.gg sign-in page. The app does not read or store it.
-- The session cookies are stored only on your computer, in the app's own private browser storage. They are sent only to the Scale.gg dashboard.
-- **Sign Out** ends the dashboard session and deletes everything the app stored.
+- The pass can only read your sales reports. It cannot open billing, settings or admin pages.
+- The pass is stored only on your computer: in a file only your Mac user can read, or encrypted for your Windows user. It is sent only to the Scale.gg dashboard. The app deletes the website cookies after sign-in.
+- **Sign Out** ends the pass on Scale.gg and deletes it from your computer.
 - No analytics, no tracking, no other servers.
 
 ## Build it yourself

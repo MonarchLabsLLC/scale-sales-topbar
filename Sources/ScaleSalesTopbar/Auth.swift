@@ -1,5 +1,7 @@
 import AppKit
+import CryptoKit
 import Foundation
+import Security
 import WebKit
 
 enum AppConfig {
@@ -23,12 +25,90 @@ enum AppConfig {
         "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15"
 }
 
-/// Signs in to the Scale Plus dashboard with its normal Keycloak web flow.
+/// The 30-day pass the dashboard issues to this computer.
+struct AppPass: Codable, Equatable {
+    let token: String
+    let expiresAt: Date
+
+    func isValid(at now: Date = Date()) -> Bool { expiresAt > now }
+
+    /// Reads the dashboard's reply to a code exchange.
+    static func decode(_ data: Data) -> AppPass? {
+        struct Reply: Decodable { let token: String; let expiresAt: String }
+        let format = ISO8601DateFormatter()
+        format.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        guard let reply = try? JSONDecoder().decode(Reply.self, from: data),
+              let expiry = format.date(from: reply.expiresAt) else { return nil }
+        return AppPass(token: reply.token, expiresAt: expiry)
+    }
+}
+
+/// Keeps the pass in a file only this Mac user can read.
 ///
-/// The app keeps its own persistent WebKit cookie store, like a browser
-/// profile. The dashboard session cookie lives there, and the Keycloak SSO
-/// cookie lets the app renew that session silently when it expires. The user
-/// stays signed in until they choose Sign Out.
+/// The Keychain ties an item to the app's code signature. These builds are not
+/// signed with a developer certificate, so every update would look like a
+/// different app and macOS would ask for a password.
+struct PassStore {
+    let file: URL
+
+    static let standard = PassStore(
+        file: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("gg.scale.salestopbar/pass.json")
+    )
+
+    func load() -> AppPass? {
+        guard let data = try? Data(contentsOf: file),
+              let pass = try? JSONDecoder().decode(AppPass.self, from: data), pass.isValid() else { return nil }
+        return pass
+    }
+
+    func save(_ pass: AppPass) throws {
+        let manager = FileManager.default
+        let folder = file.deletingLastPathComponent()
+        try manager.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        // Create the file private first, so the pass is never readable by others.
+        let temporary = folder.appendingPathComponent("pass-\(UUID().uuidString).tmp")
+        guard manager.createFile(
+            atPath: temporary.path, contents: try JSONEncoder().encode(pass), attributes: [.posixPermissions: 0o600]
+        ) else { throw CocoaError(.fileWriteUnknown) }
+        do {
+            _ = try manager.replaceItemAt(file, withItemAt: temporary)
+        } catch {
+            try? manager.removeItem(at: temporary)
+            throw error
+        }
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        var target = file
+        try? target.setResourceValues(values)
+    }
+
+    func clear() { try? FileManager.default.removeItem(at: file) }
+}
+
+enum PKCE {
+    static func verifier() -> String {
+        var bytes = [UInt8](repeating: 0, count: 32)
+        precondition(SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess)
+        return base64URL(Data(bytes))
+    }
+
+    static func challenge(for verifier: String) -> String {
+        base64URL(Data(SHA256.hash(data: Data(verifier.utf8))))
+    }
+
+    private static func base64URL(_ data: Data) -> String {
+        data.base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+    }
+}
+
+/// Signs in once on the normal Scale.gg page and keeps a 30-day pass.
+///
+/// Only Sign Out, the end of the 30 days, or the dashboard refusing the pass
+/// can sign the app out. A network problem never does.
 @MainActor
 final class AuthController: NSObject, ObservableObject {
     enum Status: Equatable {
@@ -43,46 +123,35 @@ final class AuthController: NSObject, ObservableObject {
 
     let dataStore = WKWebsiteDataStore.default()
 
+    private let store = PassStore.standard
+    private var pass: AppPass?
+    private var verifier: String?
     private var signInWindow: NSWindow?
     private var signInWebView: WKWebView?
-    private var silentWebView: WKWebView?
-    private var silentContinuation: CheckedContinuation<Bool, Never>?
-    private var silentTask: Task<Void, Never>?
-    private var renewal: Task<Bool, Never>?
 
     var onSignedIn: (() -> Void)?
 
     func bootstrap() async {
-        let cookies = await sessionCookies()
-        status = cookies.isEmpty ? .signedOut : .signedIn
+        pass = store.load()
+        status = pass == nil ? .signedOut : .signedIn
     }
 
-    // MARK: Cookies
+    // MARK: Pass
 
-    func sessionCookies() async -> [HTTPCookie] {
-        let host = AppConfig.host
-        let all = await dataStore.httpCookieStore.allCookies()
-        return all.filter { cookie in
-            let domain = cookie.domain.hasPrefix(".") ? String(cookie.domain.dropFirst()) : cookie.domain
-            let notExpired = cookie.expiresDate.map { $0 > Date() } ?? true
-            return notExpired && (host == domain || host.hasSuffix("." + domain))
-        }
+    /// The current pass, or nil (and signed out) when its 30 days are over.
+    func token() -> String? {
+        guard let pass else { return nil }
+        if pass.isValid() { return pass.token }
+        forget(pass.token)
+        return nil
     }
 
-    func cookieHeader() async -> String? {
-        let cookies = await sessionCookies()
-        guard !cookies.isEmpty else { return nil }
-        return HTTPCookie.requestHeaderFields(with: cookies)["Cookie"]
-    }
-
-    /// Keeps any cookie the server sends back with an API response.
-    func store(responseCookies response: HTTPURLResponse, for url: URL) async {
-        let fields = response.allHeaderFields.reduce(into: [String: String]()) { result, pair in
-            if let key = pair.key as? String, let value = pair.value as? String { result[key] = value }
-        }
-        for cookie in HTTPCookie.cookies(withResponseHeaderFields: fields, for: url) {
-            await dataStore.httpCookieStore.setCookie(cookie)
-        }
+    /// The dashboard refused this pass. A newer pass is left alone.
+    func forget(_ token: String) {
+        guard pass?.token == token else { return }
+        pass = nil
+        store.clear()
+        if status != .signingIn { status = .signedOut }
     }
 
     // MARK: Interactive sign-in
@@ -94,6 +163,8 @@ final class AuthController: NSObject, ObservableObject {
         }
         lastError = nil
         status = .signingIn
+        let verifier = PKCE.verifier()
+        self.verifier = verifier
 
         let webView = makeWebView()
         signInWebView = webView
@@ -112,14 +183,53 @@ final class AuthController: NSObject, ObservableObject {
         signInWindow = window
 
         AppActivation.bringForward(window)
-        webView.load(URLRequest(url: AppConfig.url("/login?returnTo=%2F")))
+        webView.load(URLRequest(url: AppConfig.url("/auth/desktop?challenge=\(PKCE.challenge(for: verifier))")))
     }
 
-    private func finishInteractiveSignIn() {
-        guard status == .signingIn else { return }
-        status = .signedIn
+    private func finishInteractiveSignIn(_ url: URL) {
+        guard status == .signingIn, let verifier else { return }
+        self.verifier = nil
+        let code = Self.completionCode(url)
         closeSignInWindow()
-        onSignedIn?()
+        Task {
+            let newPass = await exchange(code: code, verifier: verifier)
+            // Signed out, or a new sign-in started, while the code was redeemed.
+            guard status == .signingIn, signInWindow == nil else {
+                if let newPass { await end(newPass.token) }
+                return
+            }
+            guard let newPass else {
+                lastError = "Sign-in did not finish. Please try again."
+                status = pass == nil ? .signedOut : .signedIn
+                return
+            }
+            do {
+                try store.save(newPass)
+            } catch {
+                lastError = "Scale Sales could not save your sign-in on this Mac."
+                status = .signedOut
+                await end(newPass.token)
+                return
+            }
+            pass = newPass
+            status = .signedIn
+            onSignedIn?()
+            // The pass replaces the web sign-in, so keep no website cookies.
+            await clearWebData()
+        }
+    }
+
+    private func exchange(code: String?, verifier: String) async -> AppPass? {
+        guard let code else { return nil }
+        var request = URLRequest(url: AppConfig.url("/api/desktop/v1/exchange"))
+        request.httpMethod = "POST"
+        request.httpShouldHandleCookies = false
+        request.timeoutInterval = 30
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try? JSONEncoder().encode(["code": code, "verifier": verifier])
+        guard let (data, response) = try? await URLSession.shared.data(for: request),
+              (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        return AppPass.decode(data)
     }
 
     private func closeSignInWindow() {
@@ -132,67 +242,33 @@ final class AuthController: NSObject, ObservableObject {
         DispatchQueue.main.async { AppActivation.returnToMenuBar() }
     }
 
-    // MARK: Silent renewal
-
-    /// Asks the dashboard for a fresh session. When the Keycloak SSO session
-    /// is still valid this completes with no user interaction.
-    func renewSilently() async -> Bool {
-        if let renewal { return await renewal.value }
-        let task = Task<Bool, Never> { @MainActor in
-            await self.runSilentRenewal()
-        }
-        renewal = task
-        let result = await task.value
-        renewal = nil
-        if !result {
-            status = .signedOut
-        }
-        return result
-    }
-
-    private func runSilentRenewal() async -> Bool {
-        let webView = makeWebView()
-        silentWebView = webView
-        let result = await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
-            silentContinuation = continuation
-            webView.load(URLRequest(url: AppConfig.url("/login?returnTo=%2F")))
-            silentTask = Task { @MainActor in
-                try? await Task.sleep(nanoseconds: 25_000_000_000)
-                self.completeSilent(false)
-            }
-        }
-        silentTask?.cancel()
-        silentTask = nil
-        webView.navigationDelegate = nil
-        webView.stopLoading()
-        silentWebView = nil
-        return result
-    }
-
-    private func completeSilent(_ success: Bool) {
-        guard let continuation = silentContinuation else { return }
-        silentContinuation = nil
-        continuation.resume(returning: success)
-    }
-
     // MARK: Sign out
 
     func signOut() async {
         closeSignInWindow()
-        // End the dashboard session on the server (best effort), then forget
-        // every cookie this app holds, including the Keycloak SSO cookie.
-        if let header = await cookieHeader() {
-            var request = URLRequest(url: AppConfig.url("/logout"))
-            request.httpShouldHandleCookies = false
-            request.setValue(header, forHTTPHeaderField: "Cookie")
-            request.timeoutInterval = 8
-            _ = try? await URLSession.shared.data(for: request)
-        }
+        let token = pass?.token
+        pass = nil
+        store.clear()
+        status = .signedOut
+        if let token { await end(token) }
+        await clearWebData()
+    }
+
+    /// Ends the pass on the server (best effort).
+    private func end(_ token: String) async {
+        var request = URLRequest(url: AppConfig.url("/api/desktop/v1/logout"))
+        request.httpMethod = "POST"
+        request.httpShouldHandleCookies = false
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.timeoutInterval = 8
+        _ = try? await URLSession.shared.data(for: request)
+    }
+
+    private func clearWebData() async {
         await dataStore.removeData(
             ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(),
             modifiedSince: .distantPast
         )
-        status = .signedOut
     }
 
     // MARK: Helpers
@@ -206,25 +282,16 @@ final class AuthController: NSObject, ObservableObject {
         return webView
     }
 
-    /// True once the browser is back on the dashboard, past the sign-in routes.
-    nonisolated static func isSignedInLanding(_ url: URL?) -> Bool {
-        guard let url, url.host == AppConfig.host else { return false }
-        let path = url.path
-        let authPaths = ["/login", "/auth", "/logout", "/forgot-password", "/reset-password", "/update-tokens"]
-        return !authPaths.contains { path == $0 || path.hasPrefix($0 + "/") }
+    /// True when the dashboard has finished the sign-in, well or badly.
+    nonisolated static func isSignInComplete(_ url: URL?) -> Bool {
+        guard let url, url.scheme == AppConfig.baseURL.scheme, url.host == AppConfig.host else { return false }
+        return url.path == "/auth/desktop/complete"
     }
 
-    private func handleLanding(_ webView: WKWebView, url: URL?) -> Bool {
-        guard Self.isSignedInLanding(url) else { return false }
-        if webView === signInWebView {
-            finishInteractiveSignIn()
-            return true
-        }
-        if webView === silentWebView {
-            completeSilent(true)
-            return true
-        }
-        return false
+    nonisolated static func completionCode(_ url: URL) -> String? {
+        guard isSignInComplete(url) else { return nil }
+        return URLComponents(url: url, resolvingAgainstBaseURL: false)?
+            .queryItems?.first { $0.name == "code" }?.value
     }
 }
 
@@ -234,29 +301,27 @@ extension AuthController: WKNavigationDelegate {
         decidePolicyFor navigationAction: WKNavigationAction,
         decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void
     ) {
-        // Stop as soon as the dashboard home is requested: the session cookie
-        // is already stored, and the full dashboard does not need to load here.
-        if navigationAction.targetFrame?.isMainFrame != false,
-           Self.isSignedInLanding(navigationAction.request.url),
-           webView === silentWebView || webView === signInWebView,
-           webView.url != nil {
+        if let url = navigationAction.request.url,
+           navigationAction.targetFrame?.isMainFrame != false,
+           webView === signInWebView, Self.isSignInComplete(url) {
             decisionHandler(.cancel)
-            _ = handleLanding(webView, url: navigationAction.request.url)
+            finishInteractiveSignIn(url)
             return
         }
         decisionHandler(.allow)
     }
 
     func webView(_ webView: WKWebView, didReceiveServerRedirectForProvisionalNavigation navigation: WKNavigation!) {
-        _ = handleLanding(webView, url: webView.url)
+        finishIfComplete(webView)
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        if handleLanding(webView, url: webView.url) { return }
-        // The silent view settled on a page that wants credentials.
-        if webView === silentWebView, webView.url?.host != AppConfig.host {
-            completeSilent(false)
-        }
+        finishIfComplete(webView)
+    }
+
+    private func finishIfComplete(_ webView: WKWebView) {
+        guard webView === signInWebView, let url = webView.url, Self.isSignInComplete(url) else { return }
+        finishInteractiveSignIn(url)
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
@@ -269,13 +334,9 @@ extension AuthController: WKNavigationDelegate {
 
     private func navigationFailed(_ webView: WKWebView, _ error: Error) {
         let nsError = error as NSError
-        // Cancelled on purpose (we stopped at the dashboard home).
+        // Cancelled on purpose (we stopped at the completed sign-in).
         if nsError.code == NSURLErrorCancelled || nsError.domain == "WebKitErrorDomain" { return }
-        if webView === silentWebView {
-            completeSilent(false)
-        } else if webView === signInWebView {
-            lastError = error.localizedDescription
-        }
+        if webView === signInWebView { lastError = error.localizedDescription }
     }
 }
 
@@ -287,10 +348,8 @@ extension AuthController: NSWindowDelegate {
         signInWindow = nil
         DispatchQueue.main.async { AppActivation.returnToMenuBar() }
         if status == .signingIn {
-            Task { @MainActor in
-                let cookies = await self.sessionCookies()
-                self.status = cookies.isEmpty ? .signedOut : .signedIn
-            }
+            verifier = nil
+            status = pass == nil ? .signedOut : .signedIn
         }
     }
 }

@@ -320,7 +320,7 @@ function signedOutView() {
       text: state.auth === "signingIn" ? "Finish signing in…" : "Sign in to Scale.gg",
       onclick: () => window.scale.signIn(),
     }),
-    el("p", { class: "muted", text: "You stay signed in until you sign out." }),
+    el("p", { class: "muted", text: "You stay signed in for 30 days." }),
     el("button", { class: "link", text: "Quit", onclick: () => window.scale.quit() }),
   ]);
 }

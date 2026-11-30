@@ -162,17 +162,27 @@ final class SalesStore: ObservableObject {
 
     // MARK: HTTP
 
-    private func get<T: Decodable>(_ path: String, retried: Bool = false) async throws -> T {
-        guard let cookie = await auth.cookieHeader() else {
-            if !retried, await auth.renewSilently() { return try await get(path, retried: true) }
-            throw APIError.signedOut
+    private var lastRequest: Task<Void, Never>?
+
+    /// One request at a time, so two reports never renew the sign-in at once.
+    private func get<T: Decodable>(_ path: String) async throws -> T {
+        let previous = lastRequest
+        let task = Task { () -> Result<T, Error> in
+            await previous?.value
+            do { return .success(try await self.fetch(path)) } catch { return .failure(error) }
         }
+        lastRequest = Task { _ = await task.value }
+        return try await task.value.get()
+    }
+
+    private func fetch<T: Decodable>(_ path: String) async throws -> T {
+        guard let token = auth.token() else { throw APIError.signedOut }
         let url = AppConfig.url(path)
         var request = URLRequest(url: url)
         request.httpShouldHandleCookies = false
         request.cachePolicy = .reloadIgnoringLocalCacheData
         request.timeoutInterval = 45
-        request.setValue(cookie, forHTTPHeaderField: "Cookie")
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
 
         let (data, response): (Data, URLResponse)
@@ -182,18 +192,15 @@ final class SalesStore: ObservableObject {
             throw APIError.message("Could not reach Scale.gg. Check your connection.")
         }
         guard let http = response as? HTTPURLResponse else { throw APIError.message("") }
-        await auth.store(responseCookies: http, for: url)
 
-        if http.statusCode == 401 || http.statusCode == 403 {
-            if !retried, await auth.renewSilently() { return try await get(path, retried: true) }
-            throw APIError.signedOut
-        }
-        // An expired session can be answered with the HTML sign-in page.
+        // Only the dashboard's own JSON answer ends the sign-in. A captive
+        // portal, firewall page or outage is a temporary problem.
         let isJSON = (http.value(forHTTPHeaderField: "Content-Type") ?? "").contains("json")
-        if !isJSON {
-            if !retried, await auth.renewSilently() { return try await get(path, retried: true) }
+        if http.statusCode == 401, isJSON {
+            auth.forget(token)
             throw APIError.signedOut
         }
+        guard isJSON else { throw APIError.message("") }
         do {
             let decoded = try JSONDecoder().decode(T.self, from: data)
             if !(200..<300).contains(http.statusCode) {

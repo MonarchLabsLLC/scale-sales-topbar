@@ -1,7 +1,7 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { parseAmount, buildCombined, todayRevenue, isSignedInLanding } = require("../src/stats");
+const { parseAmount, buildCombined, todayRevenue, isSignInComplete, endsSignIn, validPass } = require("../src/stats");
 const sample = require("../src/sample-data.json");
 
 test("parses money and sales + rebills", () => {
@@ -31,10 +31,25 @@ test("today revenue for the tooltip", () => {
   assert.equal(todayRevenue(sample.groove.widgets), "$5,670.00");
 });
 
-test("sign-in landing detection", () => {
-  const host = "app.scaleplus.gg";
-  assert.ok(isSignedInLanding("https://app.scaleplus.gg/", host));
-  assert.ok(!isSignedInLanding("https://app.scaleplus.gg/login?returnTo=%2F", host));
-  assert.ok(!isSignedInLanding("https://app.scaleplus.gg/auth/callback?code=x", host));
-  assert.ok(!isSignedInLanding("https://sso.example.com/realms/x", host));
+test("sign-in completion is only the dashboard's own address", () => {
+  const base = "https://app.scaleplus.gg";
+  assert.ok(isSignInComplete(`${base}/auth/desktop/complete?code=abc`, base));
+  assert.ok(!isSignInComplete("http://app.scaleplus.gg/auth/desktop/complete?code=abc", base));
+  assert.ok(!isSignInComplete("https://sso.example.com/auth/desktop/complete?code=abc", base));
+  assert.ok(!isSignInComplete(`${base}/`, base));
+  assert.ok(!isSignInComplete("not a url", base));
+});
+
+test("only the dashboard's JSON 401 ends the sign-in", () => {
+  assert.ok(endsSignIn(401, "application/json; charset=utf-8"));
+  assert.ok(!endsSignIn(401, "text/html"));
+  assert.ok(!endsSignIn(403, "application/json"));
+  assert.ok(!endsSignIn(503, "application/json"));
+});
+
+test("a pass is used only until it ends", () => {
+  assert.ok(validPass({ token: "t", expiresAt: "2099-01-01T00:00:00.000Z" }));
+  assert.ok(!validPass({ token: "t", expiresAt: "2020-01-01T00:00:00.000Z" }));
+  assert.ok(!validPass({ token: "t", expiresAt: "nonsense" }));
+  assert.ok(!validPass(null));
 });
