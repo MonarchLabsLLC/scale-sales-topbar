@@ -2,6 +2,9 @@
 // All server text is inserted with textContent, never as HTML.
 "use strict";
 
+const ui = window.scaleInterface;
+const text = ui.text;
+
 const RANGES = [
   ["today", "Today"],
   ["yesterday", "Yesterday"],
@@ -98,7 +101,7 @@ function header() {
       },
     }, icon(["M21 12a9 9 0 1 1-3-6.7L21 8", "M21 3v5h-5"])),
     el("button", {
-      class: "icon-button", title: "Settings",
+      class: "icon-button", title: text("Settings"),
       onclick: () => setTab(tab === "settings" ? "sales" : "settings"),
     }, icon(["M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z", "M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"])),
   ]);
@@ -280,9 +283,21 @@ function stat(value, label) {
   return el("div", {}, [el("div", { class: "value", style: "font-size:19px;font-weight:700", text: value }), el("div", { class: "muted", text: label })]);
 }
 
+function languagePicker() {
+  return el("label", {}, [
+    text("Language"),
+    el("select", { onchange: event => {
+      ui.changeLanguage(event.target.value);
+      render();
+      document.getElementById("ui-language")?.focus();
+    }, id: "ui-language" }, Object.entries(ui.names).map(([tag, name]) =>
+      el("option", { value: tag, lang: tag, selected: ui.locale() === tag, text: name }))),
+  ]);
+}
+
 function settingsView() {
   const s = state.settings;
-  return [card("Preferences", null, "Scale Sales", [
+  return [card(text("Preferences"), null, "Scale Sales", [
     el("fieldset", { class: "settings" }, [
       el("legend", { text: "Show sales from" }),
       ...[["groove", "Groove.cm — GrooveSell"], ["scalegg", "ScalePay — Affiliate Marketplace"], ["combined", "Both — Combined ScalePay + Groove.cm"]].map(([id, label]) =>
@@ -297,15 +312,16 @@ function settingsView() {
             el("option", { value: v, selected: Number(s.refreshMinutes) === v, text: label })))]),
     ]),
     el("fieldset", { class: "settings" }, [
-      el("legend", { text: "General" }),
-      el("label", {}, [el("input", { type: "checkbox", checked: state.loginAtStartup, onchange: (e) => window.scale.setSettings({ loginAtStartup: e.target.checked }) }), "Open Scale Sales when I sign in to my computer"]),
+      el("legend", { text: text("General") }),
+      languagePicker(),
+      el("label", {}, [el("input", { type: "checkbox", checked: state.loginAtStartup, onchange: (e) => window.scale.setSettings({ loginAtStartup: e.target.checked }) }), text("Open Scale Sales when I sign in to my computer")]),
     ]),
     el("div", { style: "display:flex;gap:8px;align-items:center" }, [
-      el("span", { class: "muted", style: "flex:1", text: state.auth === "signedIn" ? "Signed in to Scale.gg" : "Not signed in" }),
+      el("span", { class: "muted", style: "flex:1", text: state.auth === "signedIn" ? text("Signed in to Scale.gg") : text("Not signed in") }),
       state.auth === "signedIn"
-        ? el("button", { class: "secondary", text: "Sign out", onclick: () => window.scale.signOut() })
-        : el("button", { class: "primary", text: "Sign in", onclick: () => window.scale.signIn() }),
-      el("button", { class: "secondary", text: "Quit", onclick: () => window.scale.quit() }),
+        ? el("button", { class: "secondary", text: text("Sign out"), onclick: () => window.scale.signOut() })
+        : el("button", { class: "primary", text: text("Sign in"), onclick: () => window.scale.signIn() }),
+      el("button", { class: "secondary", text: text("Quit"), onclick: () => window.scale.quit() }),
     ]),
   ])];
 }
@@ -317,11 +333,11 @@ function signedOutView() {
     el("p", { text: "Sign in with your Scale.gg account to see your GrooveSell and ScalePay sales from the system tray." }),
     el("button", {
       class: "primary",
-      text: state.auth === "signingIn" ? "Finish signing in…" : "Sign in to Scale.gg",
+      text: state.auth === "signingIn" ? text("Finish signing in…") : text("Sign in to Scale.gg"),
       onclick: () => window.scale.signIn(),
     }),
     el("p", { class: "muted", text: "You stay signed in for 30 days." }),
-    el("button", { class: "link", text: "Quit", onclick: () => window.scale.quit() }),
+    el("button", { class: "link", text: text("Quit"), onclick: () => window.scale.quit() }),
   ]);
 }
 
@@ -331,7 +347,7 @@ function footer() {
     : "Live from Scale.gg";
   return el("div", { class: "footer" }, [
     el("span", { text: updated }),
-    el("button", { class: "link", text: "Open dashboard", onclick: () => window.scale.openExternal(state.baseUrl) }),
+    el("button", { class: "link", text: text("Open dashboard"), onclick: () => window.scale.openExternal(state.baseUrl) }),
   ]);
 }
 

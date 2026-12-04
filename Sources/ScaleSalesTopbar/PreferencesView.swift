@@ -2,6 +2,7 @@ import ServiceManagement
 import SwiftUI
 
 struct PreferencesView: View {
+    @AppStorage(InterfaceLanguage.preferenceKey) private var interfaceLanguage = InterfaceLanguage.english
     @EnvironmentObject private var auth: AuthController
     @EnvironmentObject private var sales: SalesStore
     @AppStorage(PrefKey.source) private var sourceRaw = SalesSource.groove.rawValue
@@ -33,22 +34,27 @@ struct PreferencesView: View {
                 }
             }
 
-            Section("General") {
-                Toggle("Open Scale Sales when I log in", isOn: $launchBox.value)
+            Section(interfaceLanguage.text("General")) {
+                Picker(interfaceLanguage.text("Language"), selection: $interfaceLanguage) {
+                    ForEach(InterfaceLanguage.allCases) { language in
+                        Text(language.nativeName).tag(language)
+                    }
+                }
+                Toggle(interfaceLanguage.text("Open Scale Sales when I log in"), isOn: $launchBox.value)
                     .onChange(of: launchBox.value) { _, enabled in setLaunchAtLogin(enabled) }
                 if let loginItemError = errorBox.value {
                     Text(loginItemError).font(.caption).foregroundStyle(.red)
                 }
             }
 
-            Section("Account") {
+            Section(interfaceLanguage.text("Account")) {
                 HStack {
-                    Text(auth.status == .signedIn ? "Signed in to Scale.gg" : "Not signed in")
+                    Text(interfaceLanguage.text(auth.status == .signedIn ? "Signed in to Scale.gg" : "Not signed in"))
                     Spacer()
                     if auth.status == .signedIn {
-                        Button("Sign Out") { Task { await auth.signOut(); sales.reset() } }
+                        Button(interfaceLanguage.text("Sign Out")) { Task { await auth.signOut(); sales.reset() } }
                     } else {
-                        Button("Sign In…") { auth.signIn() }
+                        Button(interfaceLanguage.text("Sign In…")) { auth.signIn() }
                     }
                 }
             }

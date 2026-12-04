@@ -332,6 +332,7 @@ struct ErrorCard: View {
 }
 
 struct SignedOutView: View {
+    @AppStorage(InterfaceLanguage.preferenceKey) private var interfaceLanguage = InterfaceLanguage.english
     @EnvironmentObject private var auth: AuthController
 
     var body: some View {
@@ -350,7 +351,7 @@ struct SignedOutView: View {
             Button {
                 auth.signIn()
             } label: {
-                Text(auth.status == .signingIn ? "Finish signing in…" : "Sign in to Scale.gg")
+                Text(interfaceLanguage.text(auth.status == .signingIn ? "Finish signing in…" : "Sign in to Scale.gg"))
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(.white)
                     .padding(.horizontal, 20).padding(.vertical, 9)
@@ -363,7 +364,7 @@ struct SignedOutView: View {
             Text("You stay signed in for 30 days.")
                 .font(.system(size: 11))
                 .foregroundStyle(Theme.muted)
-            Button("Quit") { NSApp.terminate(nil) }
+            Button(interfaceLanguage.text("Quit")) { NSApp.terminate(nil) }
                 .buttonStyle(.plain)
                 .font(.system(size: 11))
                 .foregroundStyle(Theme.muted)
