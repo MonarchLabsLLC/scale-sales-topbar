@@ -2,7 +2,8 @@ import ServiceManagement
 import SwiftUI
 
 struct PreferencesView: View {
-    @AppStorage(InterfaceLanguage.preferenceKey) private var interfaceLanguage = InterfaceLanguage.english
+    @AppStorage(InterfaceLanguage.preferenceKey) private var languageChoice = InterfaceLanguage.profile
+    private var interfaceLanguage: InterfaceLanguage { languageChoice.resolved(using: auth.profileLanguage) }
     @EnvironmentObject private var auth: AuthController
     @EnvironmentObject private var sales: SalesStore
     @AppStorage(PrefKey.source) private var sourceRaw = SalesSource.groove.rawValue
@@ -35,9 +36,9 @@ struct PreferencesView: View {
             }
 
             Section(interfaceLanguage.text("General")) {
-                Picker(interfaceLanguage.text("Language"), selection: $interfaceLanguage) {
+                Picker(interfaceLanguage.text("Language"), selection: $languageChoice) {
                     ForEach(InterfaceLanguage.allCases) { language in
-                        Text(language.nativeName).tag(language)
+                        Text(language.optionName(in: interfaceLanguage)).tag(language)
                     }
                 }
                 Toggle(interfaceLanguage.text("Open Scale Sales when I log in"), isOn: $launchBox.value)

@@ -66,6 +66,23 @@ function ses() {
   return session.fromPartition(PARTITION);
 }
 
+let profileLanguage;
+async function readProfileLanguage() {
+  const token = pass?.token;
+  if (!validPass(pass)) return;
+  try {
+    const response = await api("/api/desktop/v1/me", {
+      headers: { Accept: "application/json", Authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(5_000),
+      redirect: "error",
+    });
+    const data = response.ok ? await response.json() : null;
+    if (pass?.token !== token || !["en", "fr-FR", "es-ES", "de-DE", "it-IT"].includes(data?.uiLocale)) return;
+    profileLanguage = data.uiLocale;
+    broadcast();
+  } catch { /* The local choice and sales stay available offline. */ }
+}
+
 function publicState() {
   const source = settings.source;
   const feeds = source === "combined" ? ["scalegg", "groove"] : [source];
@@ -87,6 +104,7 @@ function publicState() {
   }
   return {
     auth: state.auth,
+    uiLocale: state.auth === "signedIn" ? profileLanguage : undefined,
     settings,
     sources: SOURCES,
     widgets,
@@ -135,6 +153,7 @@ function clearPass() {
 /** The dashboard refused this pass, or its 30 days are over. A newer pass is left alone. */
 function forgetPass(token) {
   if (pass?.token !== token) return;
+  profileLanguage = undefined;
   clearPass();
   if (state.auth !== "signingIn") state.auth = "signedOut";
   broadcast();
@@ -188,6 +207,8 @@ async function finishSignIn(url, verifier) {
     return;
   }
   state.auth = "signedIn";
+  profileLanguage = undefined;
+  void readProfileLanguage();
   refreshAll(true);
   updateTrayMenu();
   showPopup();
@@ -245,6 +266,7 @@ async function signOut() {
   const token = pass?.token;
   clearPass();
   state.auth = "signedOut";
+  profileLanguage = undefined;
   state.feeds = { scalegg: { status: "idle" }, groove: { status: "idle" } };
   state.projections = { status: "idle" };
   state.lastUpdated = null;
@@ -558,7 +580,10 @@ if (!SNAPSHOT && !app.requestSingleInstanceLock()) {
     updateTrayMenu();
     broadcast();
     scheduleRefresh();
-    if (state.auth === "signedIn") refreshAll(true);
+    if (state.auth === "signedIn") {
+      void readProfileLanguage();
+      refreshAll(true);
+    }
     else showPopup(); // First run: show the sign-in prompt right away.
   });
 

@@ -290,8 +290,8 @@ function languagePicker() {
       ui.changeLanguage(event.target.value);
       render();
       document.getElementById("ui-language")?.focus();
-    }, id: "ui-language" }, Object.entries(ui.names).map(([tag, name]) =>
-      el("option", { value: tag, lang: tag, selected: ui.locale() === tag, text: name }))),
+    }, id: "ui-language" }, ui.options().map(([tag, name]) =>
+      el("option", { value: tag, lang: tag, selected: ui.selection() === tag, text: name }))),
   ]);
 }
 
@@ -363,6 +363,7 @@ window.__setTab = setTab;
 function render() {
   const app = document.getElementById("app");
   if (!state) return;
+  ui.setProfileLanguage(state.auth === "signedIn" ? state.uiLocale : undefined);
   const scrollTop = app.querySelector(".body")?.scrollTop ?? 0;
   app.replaceChildren();
   if (state.auth !== "signedIn") {

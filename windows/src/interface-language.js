@@ -91,13 +91,30 @@
   }
 };
   const key = "scale.sales.interfaceLanguage";
+  const inherit = "profile";
+  let choice = inherit;
+  let profile = "en";
   let locale = "en";
   try {
     const saved = localStorage.getItem(key);
-    if (Object.hasOwn(names, saved)) locale = saved;
+    if (Object.hasOwn(names, saved)) choice = saved;
   } catch { /* English or the current in-memory preference remains available. */ }
   const text = english => catalog[locale]?.[english] ?? english;
+  const profileLabel = {
+    en: "Use ScalePlus profile",
+    "fr-FR": "Utiliser le profil ScalePlus",
+    "es-ES": "Usar el perfil de ScalePlus",
+    "de-DE": "ScalePlus-Profil verwenden",
+    "it-IT": "Usa il profilo ScalePlus",
+  };
   function apply() {
+    locale = choice === inherit ? profile : choice;
+    const dropdown = document.getElementById("ui-language");
+    if (dropdown) {
+      dropdown.value = choice;
+      const inherited = dropdown.querySelector('option[value="profile"]');
+      if (inherited) inherited.textContent = profileLabel[locale];
+    }
     document.documentElement.lang = locale;
     document.documentElement.dir = /^(ar|fa|he|ur)(-|$)/i.test(locale) ? "rtl" : "ltr";
     for (const node of document.querySelectorAll("[data-ui-copy]")) {
@@ -110,16 +127,27 @@
     }
   }
   function changeLanguage(value) {
-    if (!Object.hasOwn(names, value)) return;
-    locale = value;
-    try { localStorage.setItem(key, locale); } catch { /* Keep the in-memory preference. */ }
+    if (value !== inherit && !Object.hasOwn(names, value)) return;
+    choice = value;
+    try {
+      if (choice === inherit) localStorage.removeItem(key);
+      else localStorage.setItem(key, choice);
+    } catch { /* Keep the in-memory preference. */ }
     apply();
   }
   const picker = document.getElementById("ui-language");
   if (picker) {
-    picker.value = locale;
     picker.addEventListener("change", () => changeLanguage(picker.value));
   }
   apply();
-  window.scaleInterface = { text, changeLanguage, names, locale: () => locale };
+  window.scaleInterface = {
+    text,
+    changeLanguage,
+    setProfileLanguage(value) {
+      profile = Object.hasOwn(names, value) ? value : "en";
+      apply();
+    },
+    options: () => [[inherit, profileLabel[locale]], ...Object.entries(names)],
+    selection: () => choice,
+  };
 })();

@@ -332,7 +332,8 @@ struct ErrorCard: View {
 }
 
 struct SignedOutView: View {
-    @AppStorage(InterfaceLanguage.preferenceKey) private var interfaceLanguage = InterfaceLanguage.english
+    @AppStorage(InterfaceLanguage.preferenceKey) private var languageChoice = InterfaceLanguage.profile
+    private var interfaceLanguage: InterfaceLanguage { languageChoice.resolved(using: auth.profileLanguage) }
     @EnvironmentObject private var auth: AuthController
 
     var body: some View {

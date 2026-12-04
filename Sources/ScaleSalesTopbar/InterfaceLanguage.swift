@@ -1,18 +1,39 @@
 import Foundation
 
 enum InterfaceLanguage: String, CaseIterable, Identifiable {
+    case profile = "profile"
     case english = "en", french = "fr-FR", spanish = "es-ES", german = "de-DE", italian = "it-IT"
 
     static let preferenceKey = "scale.interfaceLanguage"
     var id: String { rawValue }
     var nativeName: String {
         switch self {
+        case .profile: return "Use ScalePlus profile"
         case .english: return "English"
         case .french: return "Français"
         case .spanish: return "Español"
         case .german: return "Deutsch"
         case .italian: return "Italiano"
         }
+    }
+
+    func resolved(using profileLanguage: InterfaceLanguage) -> InterfaceLanguage {
+        self == .profile ? profileLanguage : self
+    }
+
+    static func fromProfile(_ value: String?) -> InterfaceLanguage? {
+        guard let value, let language = InterfaceLanguage(rawValue: value), language != .profile else { return nil }
+        return language
+    }
+
+    func optionName(in language: InterfaceLanguage) -> String {
+        guard self == .profile else { return nativeName }
+        return [
+            "fr-FR": "Utiliser le profil ScalePlus",
+            "es-ES": "Usar el perfil de ScalePlus",
+            "de-DE": "ScalePlus-Profil verwenden",
+            "it-IT": "Usa il profilo ScalePlus",
+        ][language.rawValue] ?? nativeName
     }
 
     var directionIsRightToLeft: Bool {

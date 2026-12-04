@@ -120,6 +120,7 @@ final class AuthController: NSObject, ObservableObject {
 
     @Published private(set) var status: Status = .unknown
     @Published private(set) var lastError: String?
+    @Published private(set) var profileLanguage = InterfaceLanguage.english
 
     let dataStore = WKWebsiteDataStore.default()
 
@@ -134,6 +135,19 @@ final class AuthController: NSObject, ObservableObject {
     func bootstrap() async {
         pass = store.load()
         status = pass == nil ? .signedOut : .signedIn
+        if let token = token() { Task { await refreshProfileLanguage(token: token) } }
+    }
+
+    private func refreshProfileLanguage(token: String) async {
+        var request = URLRequest(url: AppConfig.url("/api/desktop/v1/me"))
+        request.timeoutInterval = 5
+        request.httpShouldHandleCookies = false
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        guard let (data, response) = try? await URLSession.shared.data(for: request, delegate: ProfileRequestDelegate()),
+              (response as? HTTPURLResponse)?.statusCode == 200, pass?.token == token else { return }
+        struct Reply: Decodable { let uiLocale: String? }
+        let reply = try? JSONDecoder().decode(Reply.self, from: data)
+        profileLanguage = InterfaceLanguage.fromProfile(reply?.uiLocale) ?? .english
     }
 
     // MARK: Pass
@@ -149,6 +163,7 @@ final class AuthController: NSObject, ObservableObject {
     /// The dashboard refused this pass. A newer pass is left alone.
     func forget(_ token: String) {
         guard pass?.token == token else { return }
+        profileLanguage = .english
         pass = nil
         store.clear()
         if status != .signingIn { status = .signedOut }
@@ -212,8 +227,10 @@ final class AuthController: NSObject, ObservableObject {
                 return
             }
             pass = newPass
+            profileLanguage = .english
             status = .signedIn
             onSignedIn?()
+            await refreshProfileLanguage(token: newPass.token)
             // The pass replaces the web sign-in, so keep no website cookies.
             await clearWebData()
         }
@@ -245,6 +262,7 @@ final class AuthController: NSObject, ObservableObject {
     // MARK: Sign out
 
     func signOut() async {
+        profileLanguage = .english
         closeSignInWindow()
         let token = pass?.token
         pass = nil
@@ -373,5 +391,14 @@ enum AppActivation {
         // Stay a normal app while any titled window is still on screen.
         let open = NSApp.windows.contains { $0.isVisible && $0.styleMask.contains(.titled) && $0.title != "Scale Sales Preview" }
         if !open { NSApp.setActivationPolicy(.accessory) }
+    }
+}
+
+/// The desktop pass is scoped to the configured portal. Never follow redirects for profile lookup.
+private final class ProfileRequestDelegate: NSObject, URLSessionTaskDelegate {
+    func urlSession(_ session: URLSession, task: URLSessionTask,
+                    willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
+                    completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
+        completionHandler(nil)
     }
 }
