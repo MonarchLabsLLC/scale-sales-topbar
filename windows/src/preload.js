@@ -3,6 +3,7 @@ const { contextBridge, ipcRenderer } = require("electron");
 
 // The only bridge between the pop-up page and the app. No Node access.
 contextBridge.exposeInMainWorld("scale", {
+  getMessages: () => ipcRenderer.invoke("interface-messages"),
   getState: () => ipcRenderer.invoke("get-state"),
   onState: (callback) => ipcRenderer.on("state", (_event, state) => callback(state)),
   signIn: () => ipcRenderer.invoke("sign-in"),

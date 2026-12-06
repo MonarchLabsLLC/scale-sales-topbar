@@ -13,6 +13,10 @@ enum SalesTab: Hashable {
 
 /// The pop-up that opens from the menu bar icon.
 struct PopoverView: View {
+    @EnvironmentObject private var localizedAccount: AuthController
+    @AppStorage(InterfaceLanguage.preferenceKey) private var localizedChoice = InterfaceLanguage.profile
+    private var interfaceLanguage: InterfaceLanguage { localizedChoice.resolved(using: localizedAccount.profileLanguage) }
+
     @EnvironmentObject private var auth: AuthController
     @EnvironmentObject private var sales: SalesStore
     @Environment(\.openWindow) private var openWindow
@@ -46,6 +50,9 @@ struct PopoverView: View {
         .frame(width: 600)
         .background(Theme.background)
         .environment(\.colorScheme, .light)
+        .environment(\.salesLanguage, interfaceLanguage)
+        .environment(\.locale, interfaceLanguage.formattingLocale)
+        .environment(\.layoutDirection, interfaceLanguage.directionIsRightToLeft ? .rightToLeft : .leftToRight)
         .onAppear { refreshIfStale() }
         .onChange(of: sourceRaw) { _, _ in
             if !source.hasForecast { tabBox.value = .sales }
@@ -58,6 +65,7 @@ struct PopoverView: View {
 
     private func refreshIfStale() {
         guard auth.status == .signedIn else { return }
+        auth.refreshLanguageOnOpen()
         sales.ensureLoaded(source)
         if let last = sales.lastUpdated, Date().timeIntervalSince(last) < 60 { return }
         if sales.lastUpdated != nil { Task { await sales.refresh(source, includeForecast: tab == .forecast) } }
@@ -71,7 +79,7 @@ struct PopoverView: View {
             if source.hasForecast {
                 TabSwitch(selection: $tabBox.value)
             } else {
-                Text("Sales").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.foreground)
+                Text(interfaceLanguage.text("Sales")).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.foreground)
             }
             Spacer(minLength: 6)
             SourceMenu(sourceRaw: $sourceRaw)
@@ -91,16 +99,16 @@ struct PopoverView: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help("Refresh")
+            .help(interfaceLanguage.text("Refresh"))
             Menu {
-                Button("Preferences…") { openPreferences() }
-                Button("Open Scale.gg Dashboard") { NSWorkspace.shared.open(AppConfig.baseURL) }
+                Button(interfaceLanguage.text("Preferences…")) { openPreferences() }
+                Button(interfaceLanguage.text("Open Scale.gg Dashboard")) { NSWorkspace.shared.open(AppConfig.baseURL) }
                 if let url = source.openURL {
-                    Button("Open \(source.shortLabel)") { NSWorkspace.shared.open(url) }
+                    Button(interfaceLanguage.text("Open {source}", "source", interfaceLanguage.text(source.shortLabel))) { NSWorkspace.shared.open(url) }
                 }
                 Divider()
-                Button("Sign Out") { Task { await auth.signOut(); sales.reset() } }
-                Button("Quit Scale Sales") { NSApp.terminate(nil) }
+                Button(interfaceLanguage.text("Sign Out")) { Task { await auth.signOut(); sales.reset() } }
+                Button(interfaceLanguage.text("Quit Scale Sales")) { NSApp.terminate(nil) }
             } label: {
                 Image(systemName: "gearshape")
                     .font(.system(size: 13))
@@ -118,12 +126,12 @@ struct PopoverView: View {
     private var footer: some View {
         HStack {
             if let last = sales.lastUpdated {
-                Text("Updated \(last.formatted(date: .omitted, time: .shortened))")
+                Text(interfaceLanguage.text("Updated {time}", "time", last.formatted(Date.FormatStyle(date: .omitted, time: .shortened).locale(interfaceLanguage.formattingLocale))))
             } else {
-                Text("Live from Scale.gg")
+                Text(interfaceLanguage.text("Live from Scale.gg"))
             }
             Spacer()
-            Button("Open dashboard") { NSWorkspace.shared.open(AppConfig.baseURL) }
+            Button(interfaceLanguage.text("Open dashboard")) { NSWorkspace.shared.open(AppConfig.baseURL) }
                 .buttonStyle(.plain)
                 .underline()
         }
@@ -145,6 +153,7 @@ struct PopoverView: View {
 /// The body of the pop-up. Kept separate from the scroll view so it can also
 /// be rendered to an image for screenshots and checks.
 struct PopoverContent: View {
+    @Environment(\.salesLanguage) private var interfaceLanguage
     @EnvironmentObject private var sales: SalesStore
     let source: SalesSource
     let tab: SalesTab
@@ -163,20 +172,21 @@ struct PopoverContent: View {
     private var salesBody: some View {
         switch sales.widgets(for: source) {
         case .idle, .loading:
-            LoadingCard(label: "Loading \(source.shortLabel) sales")
+            LoadingCard(label: interfaceLanguage.text("Loading {source} sales", "source", interfaceLanguage.text(source.shortLabel)))
         case .failed(let message):
             ErrorCard(
-                title: "\(source.shortLabel) sales reporting could not be loaded",
+                title: interfaceLanguage.text("Could not load sales from {source}.", "source", interfaceLanguage.text(source.shortLabel)),
                 message: message,
                 openURL: source.openURL,
-                openLabel: "Open \(source.shortLabel)"
+                openLabel: interfaceLanguage.text("Open {source}", "source", interfaceLanguage.text(source.shortLabel))
             ) {
                 Task { await sales.refresh(source, includeForecast: false) }
             }
         case .ready(let widgets):
             let missing = sales.missingFeeds(for: source)
             if !missing.isEmpty {
-                Text("\(missing.map(\.shortLabel).joined(separator: " and ")) sales could not be loaded, so these totals leave \(missing.count == 1 ? "it" : "them") out.")
+                Text(interfaceLanguage.text("Totals exclude unavailable sales from {source}.", "source",
+                    missing.map(\.shortLabel).formatted(.list(type: .and).locale(interfaceLanguage.formattingLocale))))
                     .font(.system(size: 12))
                     .foregroundStyle(Theme.muted)
                     .padding(10)
@@ -194,9 +204,9 @@ struct PopoverContent: View {
     private var forecast: some View {
         switch sales.projections {
         case .idle, .loading:
-            LoadingCard(label: "Loading Groove.cm forecast")
+            LoadingCard(label: interfaceLanguage.text("Loading Groove.cm forecast"))
         case .failed(let message):
-            ErrorCard(title: "The Groove.cm forecast could not be loaded", message: message, openURL: nil, openLabel: "") {
+            ErrorCard(title: interfaceLanguage.text("The Groove.cm forecast could not be loaded"), message: message, openURL: nil, openLabel: "") {
                 Task { await sales.loadProjections() }
             }
         case .ready(let projections):
@@ -206,6 +216,7 @@ struct PopoverContent: View {
 }
 
 struct TabSwitch: View {
+    @Environment(\.salesLanguage) private var interfaceLanguage
     @Binding var selection: SalesTab
 
     var body: some View {
@@ -223,7 +234,7 @@ struct TabSwitch: View {
         return Button {
             selection = value
         } label: {
-            Text(label)
+            Text(interfaceLanguage.text(label))
                 .font(.system(size: 12.5, weight: .semibold))
                 .foregroundStyle(active ? Color.white : Theme.muted)
                 .padding(.horizontal, 13)
@@ -236,6 +247,10 @@ struct TabSwitch: View {
 }
 
 struct SourceMenu: View {
+    @EnvironmentObject private var localizedAccount: AuthController
+    @AppStorage(InterfaceLanguage.preferenceKey) private var localizedChoice = InterfaceLanguage.profile
+    private var interfaceLanguage: InterfaceLanguage { localizedChoice.resolved(using: localizedAccount.profileLanguage) }
+
     @Binding var sourceRaw: String
 
     private var source: SalesSource { SalesSource(rawValue: sourceRaw) ?? .groove }
@@ -247,15 +262,15 @@ struct SourceMenu: View {
                     sourceRaw = option.rawValue
                 } label: {
                     if option == source {
-                        Label(option.pickerLabel, systemImage: "checkmark")
+                        Label(interfaceLanguage.text(option.pickerLabel), systemImage: "checkmark")
                     } else {
-                        Text(option.pickerLabel)
+                        Text(interfaceLanguage.text(option.pickerLabel))
                     }
                 }
             }
         } label: {
             HStack(spacing: 6) {
-                Text(source.pickerLabel)
+                Text(interfaceLanguage.text(source.pickerLabel))
                     .font(.system(size: 12.5, weight: .semibold))
                     .lineLimit(1)
                 Spacer(minLength: 4)
@@ -272,7 +287,7 @@ struct SourceMenu: View {
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
         .fixedSize()
-        .help("Sales source")
+        .help(interfaceLanguage.text("Sales source"))
     }
 }
 
@@ -291,6 +306,10 @@ struct LoadingCard: View {
 }
 
 struct ErrorCard: View {
+    @EnvironmentObject private var localizedAccount: AuthController
+    @AppStorage(InterfaceLanguage.preferenceKey) private var localizedChoice = InterfaceLanguage.profile
+    private var interfaceLanguage: InterfaceLanguage { localizedChoice.resolved(using: localizedAccount.profileLanguage) }
+
     let title: String
     let message: String
     let openURL: URL?
@@ -300,10 +319,10 @@ struct ErrorCard: View {
     var body: some View {
         VStack(spacing: 12) {
             Text(title).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.foreground)
-            Text(message).font(.system(size: 12)).foregroundStyle(Theme.muted).multilineTextAlignment(.center)
+            Text(interfaceLanguage.text(message)).font(.system(size: 12)).foregroundStyle(Theme.muted).multilineTextAlignment(.center)
             HStack {
                 Button(action: retry) {
-                    Label("Retry", systemImage: "arrow.clockwise")
+                    Label(interfaceLanguage.text("Retry"), systemImage: "arrow.clockwise")
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(.white)
                         .padding(.horizontal, 14).padding(.vertical, 7)
@@ -332,6 +351,8 @@ struct ErrorCard: View {
 }
 
 struct SignedOutView: View {
+    @AppStorage(InterfaceLanguage.preferenceKey) private var languageChoice = InterfaceLanguage.profile
+    private var interfaceLanguage: InterfaceLanguage { languageChoice.resolved(using: auth.profileLanguage) }
     @EnvironmentObject private var auth: AuthController
 
     var body: some View {
@@ -339,10 +360,10 @@ struct SignedOutView: View {
             Image(nsImage: MenuBarIcon.make(size: 44))
                 .renderingMode(.template)
                 .foregroundStyle(Theme.foreground)
-            Text("Scale Sales")
+            Text(interfaceLanguage.text("Scale Sales"))
                 .font(.system(size: 17, weight: .bold))
                 .foregroundStyle(Theme.foreground)
-            Text("Sign in with your Scale.gg account to see your GrooveSell and ScalePay sales from the menu bar.")
+            Text(interfaceLanguage.text("Sign in with your Scale.gg account to see your GrooveSell and ScalePay sales from the menu bar."))
                 .font(.system(size: 12.5))
                 .foregroundStyle(Theme.muted)
                 .multilineTextAlignment(.center)
@@ -350,7 +371,7 @@ struct SignedOutView: View {
             Button {
                 auth.signIn()
             } label: {
-                Text(auth.status == .signingIn ? "Finish signing in…" : "Sign in to Scale.gg")
+                Text(interfaceLanguage.text(auth.status == .signingIn ? "Finish signing in…" : "Sign in to Scale.gg"))
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(.white)
                     .padding(.horizontal, 20).padding(.vertical, 9)
@@ -358,12 +379,12 @@ struct SignedOutView: View {
             }
             .buttonStyle(.plain)
             if let error = auth.lastError {
-                Text(error).font(.system(size: 11)).foregroundStyle(.red)
+                Text(interfaceLanguage.text(error)).font(.system(size: 11)).foregroundStyle(.red)
             }
-            Text("You stay signed in for 30 days.")
+            Text(interfaceLanguage.text("You stay signed in for 30 days."))
                 .font(.system(size: 11))
                 .foregroundStyle(Theme.muted)
-            Button("Quit") { NSApp.terminate(nil) }
+            Button(interfaceLanguage.text("Quit")) { NSApp.terminate(nil) }
                 .buttonStyle(.plain)
                 .font(.system(size: 11))
                 .foregroundStyle(Theme.muted)

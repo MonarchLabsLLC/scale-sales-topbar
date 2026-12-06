@@ -7,7 +7,8 @@ let package = Package(
     targets: [
         .executableTarget(
             name: "ScaleSalesTopbar",
-            path: "Sources/ScaleSalesTopbar"
+            path: "Sources/ScaleSalesTopbar",
+            resources: [.copy("Resources/sales-messages.json")]
         ),
         .testTarget(
             name: "ScaleSalesTopbarTests",

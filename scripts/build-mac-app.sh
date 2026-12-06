@@ -33,6 +33,7 @@ echo "Using binary: $BIN ($(lipo -archs "$BIN" 2>/dev/null || echo unknown))"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/ScaleSalesTopbar"
+cp "Sources/ScaleSalesTopbar/Resources/sales-messages.json" "$APP/Contents/Resources/"
 
 # App icon: the Scale.gg mark with an S.
 ICONSET="$(mktemp -d)/AppIcon.iconset"

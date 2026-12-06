@@ -72,7 +72,7 @@ enum SampleData {
     }
 
     @MainActor
-    static func snapshot(to url: URL, source: SalesSource, forecast: Bool) {
+    static func snapshot(to url: URL, source: SalesSource, forecast: Bool, language: InterfaceLanguage = .english) {
         let auth = AuthController()
         let store = SalesStore(auth: auth)
         store.inject(feed: .groove, widgets: widgets(grooveJSON))
@@ -81,6 +81,9 @@ enum SampleData {
 
         let view = PopoverContent(source: source, tab: forecast ? .forecast : .sales)
             .environmentObject(store)
+            .environmentObject(auth)
+            .environment(\.salesLanguage, language)
+            .environment(\.locale, language.formattingLocale)
             .padding(14)
             .frame(width: 600)
             .background(Theme.background)
