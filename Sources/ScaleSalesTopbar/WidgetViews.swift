@@ -68,6 +68,10 @@ struct SummaryGrid: View {
 }
 
 struct SalesBarChart: View {
+    @EnvironmentObject private var localizedAccount: AuthController
+    @AppStorage(InterfaceLanguage.preferenceKey) private var localizedChoice = InterfaceLanguage.profile
+    private var interfaceLanguage: InterfaceLanguage { localizedChoice.resolved(using: localizedAccount.profileLanguage) }
+
     let points: [StatPoint]
     let seriesLabel: String
     var area = false
@@ -122,7 +126,7 @@ struct SalesBarChart: View {
         .frame(height: 170)
         .overlay {
             if points.isEmpty {
-                Text("No sales in this period.")
+                Text(interfaceLanguage.text("No sales in this period."))
                     .font(.system(size: 12))
                     .foregroundStyle(Theme.muted)
             }

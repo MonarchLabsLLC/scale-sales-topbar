@@ -15,23 +15,23 @@ struct PreferencesView: View {
 
     var body: some View {
         Form {
-            Section("Sales") {
-                Picker("Show sales from", selection: $sourceRaw) {
-                    Text("Groove.cm — GrooveSell").tag(SalesSource.groove.rawValue)
-                    Text("ScalePay — Affiliate Marketplace").tag(SalesSource.scalegg.rawValue)
-                    Text("Both — Combined ScalePay + Groove.cm").tag(SalesSource.combined.rawValue)
+            Section(interfaceLanguage.text("Sales")) {
+                Picker(interfaceLanguage.text("Show sales from"), selection: $sourceRaw) {
+                    Text(interfaceLanguage.text("Groove.cm — GrooveSell")).tag(SalesSource.groove.rawValue)
+                    Text(interfaceLanguage.text("ScalePay — Affiliate Marketplace")).tag(SalesSource.scalegg.rawValue)
+                    Text(interfaceLanguage.text("Both — Combined ScalePay + Groove.cm")).tag(SalesSource.combined.rawValue)
                 }
                 .pickerStyle(.radioGroup)
             }
 
-            Section("Menu bar") {
-                Toggle("Show today's revenue next to the icon", isOn: $showRevenue)
-                Picker("Refresh sales every", selection: $refreshMinutes) {
-                    Text("1 minute").tag(1)
-                    Text("5 minutes").tag(5)
-                    Text("15 minutes").tag(15)
-                    Text("30 minutes").tag(30)
-                    Text("Only when I open it").tag(0)
+            Section(interfaceLanguage.text("Menu bar")) {
+                Toggle(interfaceLanguage.text("Show today's revenue next to the icon"), isOn: $showRevenue)
+                Picker(interfaceLanguage.text("Refresh sales every"), selection: $refreshMinutes) {
+                    Text(interfaceLanguage.text("1 minute")).tag(1)
+                    Text(interfaceLanguage.text("5 minutes")).tag(5)
+                    Text(interfaceLanguage.text("15 minutes")).tag(15)
+                    Text(interfaceLanguage.text("30 minutes")).tag(30)
+                    Text(interfaceLanguage.text("Only when I open it")).tag(0)
                 }
             }
 

@@ -3,6 +3,10 @@ import SwiftUI
 
 /// GrooveSell revenue forecast: scheduled recurring revenue and payment plans.
 struct ForecastCard: View {
+    @EnvironmentObject private var localizedAccount: AuthController
+    @AppStorage(InterfaceLanguage.preferenceKey) private var localizedChoice = InterfaceLanguage.profile
+    private var interfaceLanguage: InterfaceLanguage { localizedChoice.resolved(using: localizedAccount.profileLanguage) }
+
     let projections: RevenueProjections
     let showsCombinedNote: Bool
 
@@ -44,13 +48,13 @@ struct ForecastCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if showsCombinedNote {
-                Text("The forecast covers GrooveSell subscriptions and payment plans. ScalePay does not have a forecast yet.")
+                Text(interfaceLanguage.text("The forecast covers GrooveSell subscriptions and payment plans. ScalePay does not have a forecast yet."))
                     .font(.system(size: 12))
                     .foregroundStyle(Theme.muted)
             }
             CardContainer {
                 HStack(spacing: 8) {
-                    Text("Revenue Forecast")
+                    Text(interfaceLanguage.text("Revenue Forecast"))
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(Theme.foreground)
                     OutlineBadge(text: "GrooveSell recurring")
@@ -66,7 +70,7 @@ struct ForecastCard: View {
     @ViewBuilder
     private var content: some View {
         if !projections.hasUsed || window == nil {
-            Text("No subscriptions or payment plans are scheduled in GrooveSell yet.")
+            Text(interfaceLanguage.text("No subscriptions or payment plans are scheduled in GrooveSell yet."))
                 .font(.system(size: 12))
                 .foregroundStyle(Theme.muted)
                 .frame(maxWidth: .infinity, minHeight: 120)
@@ -110,7 +114,7 @@ struct ForecastCard: View {
 
                 if !window.products.isEmpty {
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("Top products")
+                        Text(interfaceLanguage.text("Top products"))
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(Theme.foreground)
                         ForEach(Array(window.products.prefix(5).enumerated()), id: \.offset) { _, product in

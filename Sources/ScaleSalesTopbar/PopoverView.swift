@@ -13,6 +13,10 @@ enum SalesTab: Hashable {
 
 /// The pop-up that opens from the menu bar icon.
 struct PopoverView: View {
+    @EnvironmentObject private var localizedAccount: AuthController
+    @AppStorage(InterfaceLanguage.preferenceKey) private var localizedChoice = InterfaceLanguage.profile
+    private var interfaceLanguage: InterfaceLanguage { localizedChoice.resolved(using: localizedAccount.profileLanguage) }
+
     @EnvironmentObject private var auth: AuthController
     @EnvironmentObject private var sales: SalesStore
     @Environment(\.openWindow) private var openWindow
@@ -71,7 +75,7 @@ struct PopoverView: View {
             if source.hasForecast {
                 TabSwitch(selection: $tabBox.value)
             } else {
-                Text("Sales").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.foreground)
+                Text(interfaceLanguage.text("Sales")).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.foreground)
             }
             Spacer(minLength: 6)
             SourceMenu(sourceRaw: $sourceRaw)
@@ -91,16 +95,16 @@ struct PopoverView: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help("Refresh")
+            .help(interfaceLanguage.text("Refresh"))
             Menu {
-                Button("Preferences…") { openPreferences() }
-                Button("Open Scale.gg Dashboard") { NSWorkspace.shared.open(AppConfig.baseURL) }
+                Button(interfaceLanguage.text("Preferences…")) { openPreferences() }
+                Button(interfaceLanguage.text("Open Scale.gg Dashboard")) { NSWorkspace.shared.open(AppConfig.baseURL) }
                 if let url = source.openURL {
                     Button("Open \(source.shortLabel)") { NSWorkspace.shared.open(url) }
                 }
                 Divider()
-                Button("Sign Out") { Task { await auth.signOut(); sales.reset() } }
-                Button("Quit Scale Sales") { NSApp.terminate(nil) }
+                Button(interfaceLanguage.text("Sign Out")) { Task { await auth.signOut(); sales.reset() } }
+                Button(interfaceLanguage.text("Quit Scale Sales")) { NSApp.terminate(nil) }
             } label: {
                 Image(systemName: "gearshape")
                     .font(.system(size: 13))
@@ -120,10 +124,10 @@ struct PopoverView: View {
             if let last = sales.lastUpdated {
                 Text("Updated \(last.formatted(date: .omitted, time: .shortened))")
             } else {
-                Text("Live from Scale.gg")
+                Text(interfaceLanguage.text("Live from Scale.gg"))
             }
             Spacer()
-            Button("Open dashboard") { NSWorkspace.shared.open(AppConfig.baseURL) }
+            Button(interfaceLanguage.text("Open dashboard")) { NSWorkspace.shared.open(AppConfig.baseURL) }
                 .buttonStyle(.plain)
                 .underline()
         }
@@ -236,6 +240,10 @@ struct TabSwitch: View {
 }
 
 struct SourceMenu: View {
+    @EnvironmentObject private var localizedAccount: AuthController
+    @AppStorage(InterfaceLanguage.preferenceKey) private var localizedChoice = InterfaceLanguage.profile
+    private var interfaceLanguage: InterfaceLanguage { localizedChoice.resolved(using: localizedAccount.profileLanguage) }
+
     @Binding var sourceRaw: String
 
     private var source: SalesSource { SalesSource(rawValue: sourceRaw) ?? .groove }
@@ -272,7 +280,7 @@ struct SourceMenu: View {
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
         .fixedSize()
-        .help("Sales source")
+        .help(interfaceLanguage.text("Sales source"))
     }
 }
 
@@ -291,6 +299,10 @@ struct LoadingCard: View {
 }
 
 struct ErrorCard: View {
+    @EnvironmentObject private var localizedAccount: AuthController
+    @AppStorage(InterfaceLanguage.preferenceKey) private var localizedChoice = InterfaceLanguage.profile
+    private var interfaceLanguage: InterfaceLanguage { localizedChoice.resolved(using: localizedAccount.profileLanguage) }
+
     let title: String
     let message: String
     let openURL: URL?
@@ -303,7 +315,7 @@ struct ErrorCard: View {
             Text(message).font(.system(size: 12)).foregroundStyle(Theme.muted).multilineTextAlignment(.center)
             HStack {
                 Button(action: retry) {
-                    Label("Retry", systemImage: "arrow.clockwise")
+                    Label(interfaceLanguage.text("Retry"), systemImage: "arrow.clockwise")
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(.white)
                         .padding(.horizontal, 14).padding(.vertical, 7)
@@ -341,10 +353,10 @@ struct SignedOutView: View {
             Image(nsImage: MenuBarIcon.make(size: 44))
                 .renderingMode(.template)
                 .foregroundStyle(Theme.foreground)
-            Text("Scale Sales")
+            Text(interfaceLanguage.text("Scale Sales"))
                 .font(.system(size: 17, weight: .bold))
                 .foregroundStyle(Theme.foreground)
-            Text("Sign in with your Scale.gg account to see your GrooveSell and ScalePay sales from the menu bar.")
+            Text(interfaceLanguage.text("Sign in with your Scale.gg account to see your GrooveSell and ScalePay sales from the menu bar."))
                 .font(.system(size: 12.5))
                 .foregroundStyle(Theme.muted)
                 .multilineTextAlignment(.center)
@@ -362,7 +374,7 @@ struct SignedOutView: View {
             if let error = auth.lastError {
                 Text(error).font(.system(size: 11)).foregroundStyle(.red)
             }
-            Text("You stay signed in for 30 days.")
+            Text(interfaceLanguage.text("You stay signed in for 30 days."))
                 .font(.system(size: 11))
                 .foregroundStyle(Theme.muted)
             Button(interfaceLanguage.text("Quit")) { NSApp.terminate(nil) }
