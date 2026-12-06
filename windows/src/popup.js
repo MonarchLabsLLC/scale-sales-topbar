@@ -82,10 +82,10 @@ function header() {
 
   const tabs = hasForecast
     ? el("div", { class: "tabs", role: "tablist" }, [
-        el("button", { class: tab === "sales" ? "active" : "", text: "Sales", onclick: () => setTab("sales") }),
-        el("button", { class: tab === "forecast" ? "active" : "", text: "Forecast", onclick: () => setTab("forecast") }),
+        el("button", { class: tab === "sales" ? "active" : "", text: text("Sales"), onclick: () => setTab("sales") }),
+        el("button", { class: tab === "forecast" ? "active" : "", text: text("Forecast"), onclick: () => setTab("forecast") }),
       ])
-    : el("strong", { text: "Sales", style: "font-size:13px" });
+    : el("strong", { text: text("Sales"), style: "font-size:13px" });
 
   return el("div", { class: "header" }, [
     el("span", { class: "chart-icon" }, icon(["M3 3v18h18", "M8 17V9", "M13 17V5", "M18 17v-3"])),
@@ -93,7 +93,7 @@ function header() {
     el("div", { class: "spacer" }),
     select,
     el("button", {
-      class: "icon-button" + (refreshing ? " spinning" : ""), title: "Refresh",
+      class: "icon-button" + (refreshing ? " spinning" : ""), title: text("Refresh"),
       onclick: async () => {
         refreshing = true; render();
         await window.scale.refresh(tab === "forecast");
@@ -120,7 +120,7 @@ function card(title, badge, appName, body) {
 
 function pills(options, value, onChange) {
   return el("div", { class: "pills" }, options.map(([v, label]) =>
-    el("button", { class: v === value ? "active" : "", text: label, onclick: () => onChange(v) })));
+    el("button", { class: v === value ? "active" : "", text: text(label), onclick: () => onChange(v) })));
 }
 
 function summary(items) {
@@ -211,7 +211,7 @@ function errorCard(title, message, retry, open) {
     el("div", { class: "title", text: title }),
     el("div", { class: "message", text: message }),
     el("div", { style: "display:flex;gap:8px" }, [
-      el("button", { class: "primary", text: "Retry", onclick: retry }),
+      el("button", { class: "primary", text: text("Retry"), onclick: retry }),
       open ? el("button", { class: "secondary", text: open.label, onclick: () => window.scale.openExternal(open.href) }) : null,
     ]),
   ]);
@@ -238,7 +238,7 @@ function forecastView() {
   const p = state.projections;
   const out = [];
   if (state.settings.source === "combined") {
-    out.push(el("div", { class: "muted", text: "The forecast covers GrooveSell subscriptions and payment plans. ScalePay does not have a forecast yet." }));
+    out.push(el("div", { class: "muted", text: text("The forecast covers GrooveSell subscriptions and payment plans. ScalePay does not have a forecast yet.") }));
   }
   if (!p || p.status === "idle" || p.status === "loading") return [...out, loading("Loading Groove.cm forecast")];
   if (p.status === "error") return [...out, errorCard("The Groove.cm forecast could not be loaded", p.error, () => window.scale.loadForecast())];
@@ -246,7 +246,7 @@ function forecastView() {
   const window_ = projections.windows.find((w) => w.days === forecastDays) || projections.windows[0];
   if (!projections.hasUsed || !window_) {
     return [...out, card("Revenue Forecast", "GrooveSell recurring", "Groove.cm",
-      [el("div", { class: "state", style: "min-height:120px" }, [el("div", { class: "message", text: "No subscriptions or payment plans are scheduled in GrooveSell yet." })])])];
+      [el("div", { class: "state", style: "min-height:120px" }, [el("div", { class: "message", text: text("No subscriptions or payment plans are scheduled in GrooveSell yet.") })])])];
   }
   const mode = forecastExpected ? "expected" : "scheduled";
   const body = [
@@ -260,11 +260,11 @@ function forecastView() {
     barChart(window_.bars.map((bar) => ({ label: bar.label, values: bar[mode] || {} })), {
       seriesLabel: forecastExpected ? "Expected" : "Scheduled", stacks: CATEGORIES, currency: projections.currency,
     }),
-    el("div", { class: "legend" }, CATEGORIES.map(([, label, color]) => el("span", {}, [el("i", { style: `background:${color}` }), label]))),
+    el("div", { class: "legend" }, CATEGORIES.map(([, label, color]) => el("span", {}, [el("i", { style: `background:${color}` }), text(label)]))),
   ];
   if (window_.products?.length) {
     body.push(el("div", { class: "products" }, [
-      el("strong", { text: "Top products", style: "font-size:12.5px" }),
+      el("strong", { text: text("Top products"), style: "font-size:12.5px" }),
       ...window_.products.slice(0, 5).map((product) => el("div", { class: "row" }, [
         el("span", { text: product.name, title: product.name }),
         el("strong", { text: money(forecastExpected ? product.expected : product.scheduled, projections.currency) }),
@@ -299,12 +299,12 @@ function settingsView() {
   const s = state.settings;
   return [card(text("Preferences"), null, "Scale Sales", [
     el("fieldset", { class: "settings" }, [
-      el("legend", { text: "Show sales from" }),
+      el("legend", { text: text("Show sales from") }),
       ...[["groove", "Groove.cm — GrooveSell"], ["scalegg", "ScalePay — Affiliate Marketplace"], ["combined", "Both — Combined ScalePay + Groove.cm"]].map(([id, label]) =>
         el("label", {}, [el("input", { type: "radio", name: "source", checked: s.source === id, onchange: () => window.scale.setSettings({ source: id }) }), label])),
     ]),
     el("fieldset", { class: "settings" }, [
-      el("legend", { text: "Tray icon" }),
+      el("legend", { text: text("Tray icon") }),
       el("label", {}, [el("input", { type: "checkbox", checked: s.revenueInTooltip, onchange: (e) => window.scale.setSettings({ revenueInTooltip: e.target.checked }) }), "Show today's revenue when I point at the icon"]),
       el("label", {}, ["Refresh sales every ",
         el("select", { onchange: (e) => window.scale.setSettings({ refreshMinutes: Number(e.target.value) }) },
@@ -329,14 +329,14 @@ function settingsView() {
 function signedOutView() {
   return el("div", { class: "signed-out" }, [
     el("img", { src: "../assets/tray-black-64.png", alt: "" }),
-    el("h1", { text: "Scale Sales" }),
-    el("p", { text: "Sign in with your Scale.gg account to see your GrooveSell and ScalePay sales from the system tray." }),
+    el("h1", { text: text("Scale Sales") }),
+    el("p", { text: text("Sign in with your Scale.gg account to see your GrooveSell and ScalePay sales from the system tray.") }),
     el("button", {
       class: "primary",
       text: state.auth === "signingIn" ? text("Finish signing in…") : text("Sign in to Scale.gg"),
       onclick: () => window.scale.signIn(),
     }),
-    el("p", { class: "muted", text: "You stay signed in for 30 days." }),
+    el("p", { class: "muted", text: text("You stay signed in for 30 days.") }),
     el("button", { class: "link", text: text("Quit"), onclick: () => window.scale.quit() }),
   ]);
 }
