@@ -44,10 +44,10 @@ struct CombinedStatsTests {
         #expect(combined[0].appName == "Groove.cm")
     }
 
-    @Test func testSignedInLandingDetection() {
-        #expect(AuthController.isSignedInLanding(URL(string: "https://app.scaleplus.gg/")))
-        #expect(!AuthController.isSignedInLanding(URL(string: "https://app.scaleplus.gg/login?returnTo=%2F")))
-        #expect(!AuthController.isSignedInLanding(URL(string: "https://app.scaleplus.gg/auth/callback?code=x")))
-        #expect(!AuthController.isSignedInLanding(URL(string: "https://auth.example.com/realms/x")))
+    @Test func testDesktopCompletionDetection() {
+        #expect(AuthController.isSignInComplete(URL(string: "https://app.scaleplus.gg/auth/desktop/complete?code=sample")))
+        #expect(!AuthController.isSignInComplete(URL(string: "https://app.scaleplus.gg/login?returnTo=%2F")))
+        #expect(!AuthController.isSignInComplete(URL(string: "https://app.scaleplus.gg/auth/callback?code=x")))
+        #expect(!AuthController.isSignInComplete(URL(string: "https://auth.example.com/realms/x")))
     }
 }
