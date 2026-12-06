@@ -57,6 +57,16 @@ jobs:
           CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
         run: npx electron-builder --win nsis portable --x64 --publish never
+      - name: Verify languages in the installed Windows app
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $installers = @(Get-ChildItem 'dist/Scale-Sales-Setup-*.exe')
+          if ($installers.Count -ne 1) { throw "Expected one Windows installer" }
+          $dest = Join-Path $env:RUNNER_TEMP 'scale-sales-install'
+          $setup = Start-Process -FilePath $installers[0].FullName -ArgumentList "/S", "/D=$dest" -Wait -PassThru
+          if ($setup.ExitCode -ne 0) { throw "Installer exited with $($setup.ExitCode)" }
+          node test/installed-languages.mjs (Join-Path $dest 'Scale Sales.exe')
       - uses: actions/upload-artifact@v4
         with:
           name: windows
