@@ -24,6 +24,15 @@ let popup = null;
 let signInWindow = null;
 let refreshTimer = null;
 
+const catalogFile = app.isPackaged ? path.join(process.resourcesPath, "sales-messages.json")
+  : path.join(__dirname, "../../Sources/ScaleSalesTopbar/Resources/sales-messages.json");
+const interfaceMessages = JSON.parse(fs.readFileSync(catalogFile, "utf8"));
+function label(message, values = {}) {
+  const language = settings.interfaceLanguage && settings.interfaceLanguage !== "profile" ? settings.interfaceLanguage : profileLanguage;
+  const localized = interfaceMessages[language]?.[message] ?? message;
+  return localized.replace(/\{(\w+)\}/g, (original, key) => Object.hasOwn(values, key) ? values[key] : original);
+}
+
 // ---------- settings ----------
 
 const settingsFile = () => path.join(app.getPath("userData"), "settings.json");
@@ -67,9 +76,14 @@ function ses() {
 }
 
 let profileLanguage;
+let previousProfileToken;
+let lastProfileCheck = 0;
 async function readProfileLanguage() {
   const token = pass?.token;
   if (!validPass(pass)) return;
+  if (token === previousProfileToken && Date.now() - lastProfileCheck < 60_000) return;
+  previousProfileToken = token;
+  lastProfileCheck = Date.now();
   try {
     const response = await api("/api/desktop/v1/me", {
       headers: { Accept: "application/json", Authorization: `Bearer ${token}` },
@@ -79,6 +93,8 @@ async function readProfileLanguage() {
     const data = response.ok ? await response.json() : null;
     if (pass?.token !== token || !["en", "fr-FR", "es-ES", "de-DE", "it-IT"].includes(data?.uiLocale)) return;
     profileLanguage = data.uiLocale;
+    updateTrayMenu();
+    updateTooltip();
     broadcast();
   } catch { /* The local choice and sales stay available offline. */ }
 }
@@ -154,6 +170,7 @@ function clearPass() {
 function forgetPass(token) {
   if (pass?.token !== token) return;
   profileLanguage = undefined;
+  previousProfileToken = undefined;
   clearPass();
   if (state.auth !== "signingIn") state.auth = "signedOut";
   broadcast();
@@ -208,6 +225,7 @@ async function finishSignIn(url, verifier) {
   }
   state.auth = "signedIn";
   profileLanguage = undefined;
+  previousProfileToken = undefined;
   void readProfileLanguage();
   refreshAll(true);
   updateTrayMenu();
@@ -267,6 +285,7 @@ async function signOut() {
   clearPass();
   state.auth = "signedOut";
   profileLanguage = undefined;
+  previousProfileToken = undefined;
   state.feeds = { scalegg: { status: "idle" }, groove: { status: "idle" } };
   state.projections = { status: "idle" };
   state.lastUpdated = null;
@@ -395,7 +414,7 @@ function updateTooltip() {
   if (state.auth === "signedIn" && settings.revenueInTooltip) {
     const view = publicState().widgets;
     const revenue = view.status === "ready" ? todayRevenue(view.widgets) : null;
-    if (revenue) text = `Scale Sales — ${SOURCES[settings.source].label} today: ${revenue}`;
+    if (revenue) text = "Scale Sales — " + label("{source} today: {amount}", {source: label(SOURCES[settings.source].label), amount: revenue});
   } else if (state.auth !== "signedIn") {
     text = "Scale Sales — click to sign in";
   }
@@ -406,10 +425,10 @@ function updateTrayMenu() {
   if (!tray) return;
   const signedIn = state.auth === "signedIn";
   const menu = Menu.buildFromTemplate([
-    { label: "Show Sales", click: () => showPopup() },
+    { label: label("Show Sales"), click: () => showPopup() },
     { type: "separator" },
     ...Object.entries(SOURCES).map(([id, source]) => ({
-      label: source.picker,
+      label: label(source.picker),
       type: "radio",
       checked: settings.source === id,
       click: () => {
@@ -419,17 +438,17 @@ function updateTrayMenu() {
     })),
     { type: "separator" },
     {
-      label: "Open Scale Sales when I sign in to Windows",
+      label: label("Open Scale Sales when I sign in to Windows"),
       type: "checkbox",
       checked: app.getLoginItemSettings().openAtLogin,
       click: (item) => app.setLoginItemSettings({ openAtLogin: item.checked }),
     },
-    { label: "Open Scale.gg Dashboard", click: () => shell.openExternal(BASE_URL) },
+    { label: label("Open Scale.gg Dashboard"), click: () => shell.openExternal(BASE_URL) },
     signedIn
-      ? { label: "Sign Out", click: () => signOut() }
-      : { label: "Sign In…", click: () => signIn() },
+      ? { label: label("Sign Out"), click: () => signOut() }
+      : { label: label("Sign In…"), click: () => signIn() },
     { type: "separator" },
-    { label: "Quit Scale Sales", click: () => app.quit() },
+    { label: label("Quit Scale Sales"), click: () => app.quit() },
   ]);
   tray.removeAllListeners("right-click");
   tray.on("right-click", () => tray.popUpContextMenu(menu));
@@ -486,6 +505,7 @@ function positionPopup() {
 }
 
 function showPopup() {
+  if (state.auth === "signedIn" && !SNAPSHOT) void readProfileLanguage();
   if (!popup || popup.isDestroyed()) createPopup();
   positionPopup();
   popup.show();
@@ -502,6 +522,7 @@ function togglePopup() {
 
 // ---------- IPC from the pop-up ----------
 
+ipcMain.handle("interface-messages", () => interfaceMessages);
 ipcMain.handle("get-state", () => publicState());
 ipcMain.handle("sign-in", () => signIn());
 ipcMain.handle("sign-out", () => signOut());
@@ -512,12 +533,15 @@ ipcMain.handle("load-forecast", () => {
 });
 ipcMain.handle("set-settings", (_e, patch) => {
   const allowed = {};
+  if (patch && (["en", "profile"].includes(patch.interfaceLanguage) || Object.hasOwn(interfaceMessages, patch.interfaceLanguage))) {
+    allowed.interfaceLanguage = patch.interfaceLanguage;
+  }
   if (patch && SOURCES[patch.source]) allowed.source = patch.source;
   if (patch && [0, 1, 5, 15, 30].includes(Number(patch.refreshMinutes))) allowed.refreshMinutes = Number(patch.refreshMinutes);
   if (patch && typeof patch.revenueInTooltip === "boolean") allowed.revenueInTooltip = patch.revenueInTooltip;
   if (patch && typeof patch.loginAtStartup === "boolean") app.setLoginItemSettings({ openAtLogin: patch.loginAtStartup });
   saveSettings(allowed);
-  refreshAll(false);
+  if (Object.keys(allowed).some(key => key !== "interfaceLanguage")) refreshAll(false);
 });
 ipcMain.handle("open-external", (_e, url) => {
   const allowed = [BASE_URL, ...Object.values(SOURCES).map((s) => s.href).filter(Boolean)];

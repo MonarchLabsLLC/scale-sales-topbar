@@ -3,9 +3,7 @@ import SwiftUI
 
 /// GrooveSell revenue forecast: scheduled recurring revenue and payment plans.
 struct ForecastCard: View {
-    @EnvironmentObject private var localizedAccount: AuthController
-    @AppStorage(InterfaceLanguage.preferenceKey) private var localizedChoice = InterfaceLanguage.profile
-    private var interfaceLanguage: InterfaceLanguage { localizedChoice.resolved(using: localizedAccount.profileLanguage) }
+    @Environment(\.salesLanguage) private var interfaceLanguage
 
     let projections: RevenueProjections
     let showsCombinedNote: Bool
@@ -57,7 +55,7 @@ struct ForecastCard: View {
                     Text(interfaceLanguage.text("Revenue Forecast"))
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(Theme.foreground)
-                    OutlineBadge(text: "GrooveSell recurring")
+                    OutlineBadge(text: interfaceLanguage.text("GrooveSell recurring"))
                     Spacer()
                     Text("Groove.cm").font(.system(size: 11)).foregroundStyle(Theme.muted)
                 }
@@ -77,7 +75,7 @@ struct ForecastCard: View {
         } else if let window {
             VStack(alignment: .leading, spacing: 14) {
                 PillPicker(
-                    options: projections.windows.map { ($0.days, "Next \($0.days) days") },
+                    options: projections.windows.map { ($0.days, interfaceLanguage.text("Next {count} days", "count", String($0.days))) },
                     selection: $daysBox.value
                 )
                 HStack(alignment: .top, spacing: 24) {
@@ -86,16 +84,16 @@ struct ForecastCard: View {
                     stat(CombinedStats.count(window.totals.charges), "Charges")
                     Spacer()
                 }
-                PillPicker(options: [(false, "Scheduled"), (true, "Expected")], selection: $expectedBox.value)
+                PillPicker(options: [(false, interfaceLanguage.text("Scheduled")), (true, interfaceLanguage.text("Expected"))], selection: $expectedBox.value)
                 Chart(segments) { segment in
                     BarMark(
                         x: .value("Date", segment.label),
                         y: .value("Amount", segment.amount)
                     )
-                    .foregroundStyle(by: .value("Category", segment.category.label))
+                    .foregroundStyle(by: .value(interfaceLanguage.text("Category"), interfaceLanguage.text(segment.category.label)))
                 }
                 .chartForegroundStyleScale(
-                    domain: ProjectionCategory.allCases.map(\.label),
+                    domain: ProjectionCategory.allCases.map { interfaceLanguage.text($0.label) },
                     range: ProjectionCategory.allCases.map(Theme.category)
                 )
                 .chartLegend(position: .bottom, spacing: 8)
@@ -130,7 +128,7 @@ struct ForecastCard: View {
                     }
                 }
                 if let pastDue = projections.pastDueSubscriptions, pastDue > 0 {
-                    Text("\(pastDue) past-due subscription\(pastDue == 1 ? "" : "s") are not counted.")
+                    Text(interfaceLanguage.text("Excluded overdue subscriptions: {count}", "count", String(pastDue)))
                         .font(.system(size: 11))
                         .foregroundStyle(Theme.muted)
                 }
@@ -141,7 +139,7 @@ struct ForecastCard: View {
     private func stat(_ value: String, _ label: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(value).font(.system(size: 17, weight: .bold)).foregroundStyle(Theme.foreground)
-            Text(label).font(.system(size: 11)).foregroundStyle(Theme.muted)
+            Text(interfaceLanguage.text(label)).font(.system(size: 11)).foregroundStyle(Theme.muted)
         }
     }
 }

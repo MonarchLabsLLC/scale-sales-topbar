@@ -78,7 +78,7 @@ struct PreferencesView: View {
             }
             errorBox.value = nil
         } catch {
-            errorBox.value = "Could not change this setting: \(error.localizedDescription)"
+            errorBox.value = interfaceLanguage.text("Could not change this setting: {detail}", "detail", error.localizedDescription)
             launchBox.value = SMAppService.mainApp.status == .enabled
         }
     }

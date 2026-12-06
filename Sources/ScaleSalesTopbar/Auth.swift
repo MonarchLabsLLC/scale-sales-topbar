@@ -138,7 +138,17 @@ final class AuthController: NSObject, ObservableObject {
         if let token = token() { Task { await refreshProfileLanguage(token: token) } }
     }
 
+    private var lastLanguageToken: String?
+    private var lastLanguageCheck = Date.distantPast
+
+    func refreshLanguageOnOpen() {
+        if let token = token() { Task { await refreshProfileLanguage(token: token) } }
+    }
+
     private func refreshProfileLanguage(token: String) async {
+        guard lastLanguageToken != token || Date().timeIntervalSince(lastLanguageCheck) >= 60 else { return }
+        lastLanguageToken = token
+        lastLanguageCheck = Date()
         var request = URLRequest(url: AppConfig.url("/api/desktop/v1/me"))
         request.timeoutInterval = 5
         request.httpShouldHandleCookies = false
@@ -164,6 +174,7 @@ final class AuthController: NSObject, ObservableObject {
     func forget(_ token: String) {
         guard pass?.token == token else { return }
         profileLanguage = .english
+        lastLanguageToken = nil
         pass = nil
         store.clear()
         if status != .signingIn { status = .signedOut }
@@ -228,6 +239,7 @@ final class AuthController: NSObject, ObservableObject {
             }
             pass = newPass
             profileLanguage = .english
+            lastLanguageToken = nil
             status = .signedIn
             onSignedIn?()
             await refreshProfileLanguage(token: newPass.token)
@@ -263,6 +275,7 @@ final class AuthController: NSObject, ObservableObject {
 
     func signOut() async {
         profileLanguage = .english
+        lastLanguageToken = nil
         closeSignInWindow()
         let token = pass?.token
         pass = nil

@@ -4,6 +4,14 @@ import Testing
 
 @MainActor
 struct CombinedStatsTests {
+    @Test func testRegionalCatalog() {
+        #expect(InterfaceLanguage.spanish.text("Sales") == "Ventas")
+        #expect(InterfaceLanguage.english.text("A customer's product") == "A customer's product")
+        #expect(InterfaceLanguage.french.text("Next {count} days", "count", "30").contains("30"))
+        #expect(InterfaceLanguage.profile.resolved(using: .german) == .german)
+        #expect(InterfaceLanguage.italian.resolved(using: .german) == .italian)
+    }
+
     @Test func testParseAmount() {
         #expect(CombinedStats.parseAmount("$1,234.50") == 1234.5)
         #expect(CombinedStats.parseAmount("12+3") == 15)

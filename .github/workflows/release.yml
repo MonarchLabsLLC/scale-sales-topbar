@@ -17,6 +17,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Self-test
         run: |
+          swift test
           swift build --build-system native || swift build
           BIN="$(swift build --build-system native --show-bin-path 2>/dev/null || swift build --show-bin-path)"
           "$BIN/ScaleSalesTopbar" --self-test

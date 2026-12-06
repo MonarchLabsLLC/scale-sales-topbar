@@ -17,6 +17,7 @@
     "appId": "gg.scale.salestray",
     "productName": "Scale Sales",
     "files": ["src/**/*", "assets/**/*", "package.json"],
+    "extraResources": [{"from": "../Sources/ScaleSalesTopbar/Resources/sales-messages.json", "to": "sales-messages.json"}],
     "win": {
       "icon": "assets/app-icon.png",
       "target": ["nsis", "portable"]

@@ -134,7 +134,8 @@ struct ScaleSalesTopbarApp: App {
             let source = args.firstIndex(of: "--source").flatMap { args.indices.contains($0 + 1) ? SalesSource(rawValue: args[$0 + 1]) : nil } ?? .groove
             let forecast = args.contains("--forecast")
             MainActor.assumeIsolated {
-                SampleData.snapshot(to: URL(fileURLWithPath: args[index + 1]), source: source, forecast: forecast)
+                let language = args.firstIndex(of: "--language").flatMap { args.indices.contains($0 + 1) ? InterfaceLanguage.fromProfile(args[$0 + 1]) : nil } ?? .english
+                SampleData.snapshot(to: URL(fileURLWithPath: args[index + 1]), source: source, forecast: forecast, language: language)
             }
             exit(0)
         }
