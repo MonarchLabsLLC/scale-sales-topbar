@@ -63,7 +63,7 @@ function icon(paths) {
 
 function money(value, currency = "USD") {
   try {
-    return new Intl.NumberFormat("en-US", { style: "currency", currency }).format(Number.isFinite(value) ? value : 0);
+    return new Intl.NumberFormat(document.documentElement.lang || "en-US", { style: "currency", currency }).format(Number.isFinite(value) ? value : 0);
   } catch {
     return `${currency} ${Number(value || 0).toFixed(2)}`;
   }

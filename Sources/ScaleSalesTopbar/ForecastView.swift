@@ -22,8 +22,8 @@ struct ForecastCard: View {
     private func money(_ value: Double) -> String {
         let formatter = NumberFormatter()
         formatter.numberStyle = .currency
+        formatter.locale = Locale(identifier: interfaceLanguage == .english ? "en_US" : interfaceLanguage.rawValue)
         formatter.currencyCode = projections.currency
-        formatter.locale = Locale(identifier: "en_US")
         return formatter.string(from: NSNumber(value: value)) ?? "\(projections.currency) \(value)"
     }
 
